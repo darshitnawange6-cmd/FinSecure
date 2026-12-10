@@ -4,7 +4,7 @@ import {
   RefreshCw, Play, RotateCcw, Sliders, Search, CheckCircle2,
   XCircle, Eye, Info, Loader2, ChevronDown, ChevronUp,
 } from 'lucide-react'
-import { apiFetch } from '../lib/api'
+import { apiFetch, extractApiErrorMessage } from '../lib/api'
 import { formatDateTimeIST, formatInrAmount } from '../lib/formatters'
 
 type UpiTxStatus = 'SUCCESS' | 'FLAGGED' | 'FAILED' | 'BLOCKED'
@@ -179,8 +179,8 @@ export function UPIMonitorTab() {
     try {
       const res = await apiFetch('/api/upi/overview')
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(body.error || 'Failed to load UPI monitor data')
+        const message = await extractApiErrorMessage(res, 'Failed to load UPI monitor data')
+        throw new Error(message)
       }
       const data = (await res.json()) as UpiOverviewResponse
       setOverview(data)

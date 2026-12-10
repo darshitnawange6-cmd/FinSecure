@@ -34,9 +34,9 @@ function AuthenticatedDashboard({ user, onLogout, loggingOut }: DashboardProps) 
 
   const {
     agents, stats, auditLog, loading, error, lastUpdate,
-    walletInfo, contractInfo, apiMode,
+    walletInfo, contractInfo, apiMode, pollingPaused, retryingInMs,
     simulateTransaction, updatePolicy,
-    freezeAgent, unfreezeAgent,
+    freezeAgent, unfreezeAgent, retryNow,
   } = useWarden(null, true)
 
   return (
@@ -54,8 +54,24 @@ function AuthenticatedDashboard({ user, onLogout, loggingOut }: DashboardProps) 
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {error && (
-          <div role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3">
-            <span>Unable to reach FinSecure API ({error}). Retrying every 3s...</span>
+          <div role="alert" className="mb-6 bg-red-50 border border-red-200 text-red-900 rounded-xl px-4 py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="font-semibold">Unable to reach FinSecure API: {error}</p>
+              <p className="text-[11px] sm:text-xs text-red-700">
+                {pollingPaused
+                  ? 'Automatic retries paused to avoid unnecessary requests. Click Retry once the backend/configuration is ready.'
+                  : retryingInMs
+                    ? `Retrying with backoff in ${Math.round(retryingInMs / 1000)}s...`
+                    : 'Attempting to reconnect...'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void retryNow()}
+              className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold transition-colors shrink-0"
+            >
+              Retry Now
+            </button>
           </div>
         )}
 
@@ -115,7 +131,7 @@ function AuthenticatedDashboard({ user, onLogout, loggingOut }: DashboardProps) 
               </p>
             </div>
             <div className="text-xs text-slate-400 font-mono">
-              Last sync: {formatDateTimeIST(lastUpdate)} | Polling 3s
+              Last sync: {formatDateTimeIST(lastUpdate)} | {pollingPaused ? 'Polling paused' : retryingInMs ? `Retry in ${Math.round(retryingInMs / 1000)}s` : 'Polling 5s'}
             </div>
           </div>
         </div>

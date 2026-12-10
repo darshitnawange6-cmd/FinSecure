@@ -1,5 +1,9 @@
-import { useState, useEffect, useCallback } from 'react'
-import { apiFetch } from '../lib/api'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { apiFetch, ApiRequestError, extractApiErrorMessage } from '../lib/api'
+
+const BASE_POLL_MS = 5000
+const BACKOFF_SCHEDULE_MS = [5000, 10000, 20000, 30000]
+const MAX_AUTO_RETRIES = BACKOFF_SCHEDULE_MS.length
 
 interface Stats {
   total: number
@@ -82,9 +86,25 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
   const [walletInfo, setWalletInfo] = useState<WalletInfo | null>(null)
   const [contractInfo, setContractInfo] = useState<ContractInfo | null>(null)
   const [apiMode, setApiMode] = useState<ApiMode | null>(null)
+  const [pollingPaused, setPollingPaused] = useState(false)
+  const [retryingInMs, setRetryingInMs] = useState<number | null>(null)
+  const failureCountRef = useRef(0)
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const fetchData = useCallback(async () => {
-    if (!enabled) return
+  const clearScheduledPoll = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = null
+    }
+  }, [])
+
+  const fetchData = useCallback(async (manualRetry = false): Promise<boolean> => {
+    if (!enabled) return false
+    if (manualRetry) {
+      failureCountRef.current = 0
+      setPollingPaused(false)
+    }
+
     try {
       const [agentsRes, statsRes, logRes] = await Promise.all([
         apiFetch('/api/agents'),
@@ -92,8 +112,11 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
         apiFetch(`/api/audit?limit=100${selectedAgent ? `&agentId=${selectedAgent}` : ''}`),
       ])
 
-      if (!agentsRes.ok || !statsRes.ok || !logRes.ok) {
-        throw new Error('API request failed')
+      const failedRes = [agentsRes, statsRes, logRes].find((r) => !r.ok)
+      if (failedRes) {
+        const msg = await extractApiErrorMessage(failedRes)
+        const retryable = failedRes.status >= 500 || failedRes.status === 429
+        throw new ApiRequestError(msg, { status: failedRes.status, retryable })
       }
 
       const agentsData = await agentsRes.json() as AgentInfo[]
@@ -101,11 +124,28 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
       setAgentIds(agentsData.map(a => a.id))
       setStats(await statsRes.json() as Stats)
       setAuditLog(await logRes.json() as AuditEntry[])
+      failureCountRef.current = 0
       setError(null)
+      setPollingPaused(false)
+      setRetryingInMs(null)
       setLastUpdate(new Date())
+      return true
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Unknown error'
+      const nonRetryable = e instanceof ApiRequestError && !e.retryable
       setError(message)
+      if (nonRetryable) {
+        failureCountRef.current = MAX_AUTO_RETRIES
+        setPollingPaused(true)
+        setRetryingInMs(null)
+      } else {
+        failureCountRef.current += 1
+        if (failureCountRef.current > MAX_AUTO_RETRIES) {
+          setPollingPaused(true)
+          setRetryingInMs(null)
+        }
+      }
+      return false
     } finally {
       setLoading(false)
     }
@@ -135,17 +175,56 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
     } catch {}
   }, [enabled])
 
+  const scheduleNextPoll = useCallback(() => {
+    clearScheduledPoll()
+    if (!enabled) return
+    if (failureCountRef.current > MAX_AUTO_RETRIES) {
+      setRetryingInMs(null)
+      return
+    }
+    const delayMs =
+      failureCountRef.current === 0
+        ? BASE_POLL_MS
+        : (BACKOFF_SCHEDULE_MS[Math.min(failureCountRef.current - 1, BACKOFF_SCHEDULE_MS.length - 1)] ?? 30000)
+    if (failureCountRef.current > 0) {
+      setRetryingInMs(delayMs)
+    }
+    pollTimerRef.current = setTimeout(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        scheduleNextPoll()
+        return
+      }
+      await fetchData(false)
+      scheduleNextPoll()
+    }, delayMs)
+  }, [clearScheduledPoll, enabled, fetchData])
+
+  const retryNow = useCallback(async () => {
+    clearScheduledPoll()
+    setLoading(true)
+    await fetchData(true)
+    await Promise.all([fetchContractInfo(), fetchMode()])
+    scheduleNextPoll()
+  }, [clearScheduledPoll, fetchData, fetchContractInfo, fetchMode, scheduleNextPoll])
+
   useEffect(() => {
     if (!enabled) {
+      clearScheduledPoll()
       setLoading(false)
       return
     }
-    void fetchData()
-    void fetchContractInfo()
-    void fetchMode()
-    const interval = setInterval(() => void fetchData(), 3000)
-    return () => clearInterval(interval)
-  }, [enabled, fetchData, fetchContractInfo, fetchMode])
+    let cancelled = false
+    const startPolling = async () => {
+      await fetchData(false)
+      await Promise.all([fetchContractInfo(), fetchMode()])
+      if (!cancelled) scheduleNextPoll()
+    }
+    void startPolling()
+    return () => {
+      cancelled = true
+      clearScheduledPoll()
+    }
+  }, [enabled, clearScheduledPoll, fetchData, fetchContractInfo, fetchMode, scheduleNextPoll])
 
   const freezeAgent = async (agentId: string) => {
     const res = await apiFetch('/api/freeze', {
@@ -204,9 +283,9 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
 
   return {
     agents, agentIds, stats, auditLog, loading, error, lastUpdate,
-    walletInfo, contractInfo, apiMode,
+    walletInfo, contractInfo, apiMode, pollingPaused, retryingInMs,
     freezeAgent, unfreezeAgent, revokeSessionKey, updatePolicy, simulateTransaction,
-    fetchWalletInfo, fetchContractInfo,
+    fetchWalletInfo, fetchContractInfo, retryNow,
     refresh: fetchData,
     isLive: apiMode?.mode === 'live',
   }

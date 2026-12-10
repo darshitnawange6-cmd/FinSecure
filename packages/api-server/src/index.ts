@@ -17,7 +17,7 @@ import { createUpiRouter } from './upiMonitor.js';
 
 const USDT_ADDRESS = (process.env.AMOY_USDT_ADDRESS || process.env.SEPOLIA_USDT_ADDRESS || '0x7169D38820dfd117C3FA1f22a697dBA58d90BA06').toLowerCase();
 const USDT_DECIMALS = 6;
-const API_PORT = parseInt(process.env.API_PORT || process.env.PORT || '3001', 10);
+const API_PORT = parseInt(process.env.PORT || process.env.API_PORT || '3001', 10);
 const RPC_URL = process.env.RPC_URL || 'https://rpc-amoy.polygon.technology/';
 const EXPLORER_URL = process.env.EXPLORER_URL || 'https://amoy.polygonscan.com';
 const USDT_CONTRACT = process.env.AMOY_USDT_ADDRESS || process.env.SEPOLIA_USDT_ADDRESS || '0x7169D38820dfd117C3FA1f22a697dBA58d90BA06';
@@ -172,17 +172,30 @@ async function getOnChainSessionKeyState(agentAddress: string) {
 // Express app
 // ---------------------------------------------------------------------------
 
-const EXPLICIT_CORS_ORIGIN = process.env.CORS_ORIGIN?.trim();
-const ALLOWED_ORIGINS = (EXPLICIT_CORS_ORIGIN || 'http://localhost:3002,http://127.0.0.1:3002,http://[::1]:3002')
+const PRODUCTION_ORIGINS = ['https://fin-secure-i15p.vercel.app'];
+const LOCAL_DEV_ORIGINS = ['http://localhost:3002', 'http://127.0.0.1:3002', 'http://[::1]:3002'];
+
+function normalizeOrigin(origin: string): string {
+  return origin.trim().replace(/\/+$/, '');
+}
+
+const EXPLICIT_CORS_ORIGINS = (process.env.CORS_ORIGIN || '')
   .split(',')
-  .map((o) => o.trim())
+  .map(normalizeOrigin)
   .filter(Boolean);
+
+const ALLOWED_ORIGINS = new Set<string>([
+  ...PRODUCTION_ORIGINS,
+  ...EXPLICIT_CORS_ORIGINS,
+  ...(process.env.NODE_ENV !== 'production' ? LOCAL_DEV_ORIGINS : []),
+]);
 const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 function isOriginAllowed(origin: string | undefined): boolean {
   if (!origin) return true;
-  if (ALLOWED_ORIGINS.includes(origin)) return true;
-  if (!EXPLICIT_CORS_ORIGIN && process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(origin)) {
+  const normalized = normalizeOrigin(origin);
+  if (ALLOWED_ORIGINS.has(normalized)) return true;
+  if (process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(normalized)) {
     return true;
   }
   return false;
@@ -202,6 +215,7 @@ app.use(cors({
     callback(null, isOriginAllowed(origin));
   },
   credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 app.use(express.json({ limit: '1mb' }));
@@ -247,7 +261,21 @@ app.use((req, _res, next) => {
   next();
 });
 
+function handleHealthCheck(_req: express.Request, res: express.Response): void {
+  res.json({
+    status: 'ok',
+    service: 'finsecure-api',
+    mode: isLiveMode ? 'live' : 'simulated',
+    network: NETWORK_SLUG,
+    networkName: 'Polygon Amoy',
+    chainId: CHAIN_ID,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+app.get('/health', handleHealthCheck);
 app.use('/api', apiRateLimiter);
+app.get('/api/health', handleHealthCheck);
 app.use('/api', requireSupabaseAuth);
 app.use('/api/upi', createUpiRouter());
 
@@ -812,9 +840,9 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 
 createAgents();
 
-app.listen(API_PORT, () => {
+app.listen(API_PORT, '0.0.0.0', () => {
   const agentIds = Array.from(agents.keys()).join(', ');
-  console.log(`[FinSecure API] Server running on port ${API_PORT}`);
+  console.log(`[FinSecure API] Server running on 0.0.0.0:${API_PORT}`);
   console.log(`[FinSecure API] Mode: ${isLiveMode ? 'LIVE (Polygon Amoy)' : 'SIMULATED (Polygon Amoy)'}`);
   console.log(`[FinSecure API] Agents: ${agentIds}`);
   if (isLiveMode) {

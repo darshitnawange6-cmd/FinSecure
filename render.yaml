@@ -6,6 +6,7 @@ services:
     rootDir: .
     buildCommand: npm ci && npm run build:api
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
@@ -14,6 +15,4 @@ services:
       - key: SUPABASE_ANON_KEY
         sync: false
       - key: CORS_ORIGIN
-        sync: false
-      - key: API_PORT
-        value: "10000"
+        value: https://fin-secure-i15p.vercel.app
