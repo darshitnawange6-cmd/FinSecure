@@ -634,7 +634,7 @@ server.tool(
     return {
       content: [{
         type: 'text' as const,
-        text: toJSON(entries.map(e => ({
+        text: toJSON(entries.map((e: AuditEntry) => ({
           approved: e.approved,
           reason: e.reason,
           rule: e.ruleTriggered,

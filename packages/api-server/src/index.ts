@@ -3,7 +3,7 @@ dotenv.config({ path: '../../.env' });
 
 import express from 'express';
 import cors from 'cors';
-import { createPublicClient, createWalletClient, http, parseAbi, encodeFunctionData, formatEther, formatUnits, getAddress } from 'viem';
+import { createPublicClient, createWalletClient, http, parseAbi, encodeFunctionData, formatEther, formatUnits, getAddress, type Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { polygonAmoy } from 'viem/chains';
 import { PolicyEngine, AuditLogger, EIP7702Manager } from '@aspect-warden/policy-engine';
@@ -414,7 +414,7 @@ app.get('/api/session-keys', async (_req, res) => {
 
   try {
     const keyList = await eip7702.getSessionKeyList();
-    const keys = await Promise.all(keyList.map(async (addr) => {
+    const keys = await Promise.all(keyList.map(async (addr: Address) => {
       const [valid, budget] = await Promise.all([
         eip7702!.isSessionKeyValid(addr),
         eip7702!.getRemainingBudget(addr),
