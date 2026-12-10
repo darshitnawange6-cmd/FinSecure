@@ -6,6 +6,14 @@
   "workspaces": [
     "packages/*"
   ],
+  "overrides": {
+    "recharts": {
+      "lodash": "^4.18.1"
+    },
+    "ethers": {
+      "ws": "^8.23.1"
+    }
+  },
   "scripts": {
     "build": "npm run build --workspace=packages/policy-engine && npm run build --workspace=packages/api-server && npm run build --workspace=packages/mcp-server && npm run build --workspace=packages/dashboard",
     "build:api": "npm run build --workspace=packages/policy-engine && npm run build --workspace=packages/api-server",
