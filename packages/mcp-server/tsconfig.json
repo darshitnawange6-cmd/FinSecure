@@ -4,11 +4,15 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "declaration": true,
+    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  "references": [
+    { "path": "../policy-engine" }
+  ]
 }
