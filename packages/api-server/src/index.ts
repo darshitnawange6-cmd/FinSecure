@@ -17,7 +17,7 @@ import { createUpiRouter } from './upiMonitor.js';
 
 const USDT_ADDRESS = (process.env.AMOY_USDT_ADDRESS || process.env.SEPOLIA_USDT_ADDRESS || '0x7169D38820dfd117C3FA1f22a697dBA58d90BA06').toLowerCase();
 const USDT_DECIMALS = 6;
-const API_PORT = parseInt(process.env.API_PORT || '3001', 10);
+const API_PORT = parseInt(process.env.API_PORT || process.env.PORT || '3001', 10);
 const RPC_URL = process.env.RPC_URL || 'https://rpc-amoy.polygon.technology/';
 const EXPLORER_URL = process.env.EXPLORER_URL || 'https://amoy.polygonscan.com';
 const USDT_CONTRACT = process.env.AMOY_USDT_ADDRESS || process.env.SEPOLIA_USDT_ADDRESS || '0x7169D38820dfd117C3FA1f22a697dBA58d90BA06';

@@ -9,6 +9,7 @@
   "scripts": {
     "build": "npm run build --workspace=packages/policy-engine && npm run build --workspace=packages/api-server && npm run build --workspace=packages/mcp-server && npm run build --workspace=packages/dashboard",
     "build:api": "npm run build --workspace=packages/policy-engine && npm run build --workspace=packages/api-server",
+    "start": "npm run start --workspace=packages/api-server",
     "start:api": "npm run start --workspace=packages/api-server",
     "dev": "npm run dev --workspace=packages/dashboard",
     "dev:api": "npm run dev --workspace=packages/api-server",

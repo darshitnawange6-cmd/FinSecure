@@ -5,7 +5,7 @@ services:
     plan: free
     rootDir: .
     buildCommand: npm ci && npm run build:api
-    startCommand: npm run start:api
+    startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
