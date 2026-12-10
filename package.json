@@ -1,0 +1,22 @@
+{
+  "name": "warden",
+  "version": "0.3.0",
+  "private": true,
+  "description": "FinSecure — Intelligent Financial Security. Every Transaction. Every Wallet.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "dev": "npm run dev --workspace=packages/dashboard",
+    "dev:api": "npm run dev --workspace=packages/api-server",
+    "dev:all": "node -e \"const{spawn}=require('child_process');const o={stdio:'inherit',shell:true};const a=spawn('npm run dev:api',o),b=spawn('npm run dev',o);const k=()=>{a.kill();b.kill();process.exit()};process.on('SIGINT',k);process.on('SIGTERM',k)\"",
+    "test": "npm run test:contracts && npm run test:engine",
+    "test:contracts": "npm run test --workspace=packages/contracts",
+    "test:engine": "npm run test --workspace=packages/policy-engine",
+    "compile": "npm run compile --workspace=packages/contracts",
+    "deploy:sepolia": "npm run deploy:sepolia --workspace=packages/contracts",
+    "demo": "npx tsx demo/multi-agent-demo.ts",
+    "mcp": "npm run start --workspace=packages/mcp-server"
+  }
+}

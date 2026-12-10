@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*
+!.env.example
+*.env
+artifacts/
+cache/
+typechain-types/
+coverage/
+.DS_Store
+.data/
+knoweledge

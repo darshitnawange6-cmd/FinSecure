@@ -1,0 +1,28 @@
+{
+  "name": "@aspect-warden/policy-engine",
+  "version": "0.5.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "viem": "^2.0.0"
+  },
+  "peerDependencies": {
+    "@tetherto/wdk-wallet-evm": ">=1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@tetherto/wdk-wallet-evm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "vitest": "^1.0.0",
+    "@types/node": "^20.0.0"
+  }
+}
