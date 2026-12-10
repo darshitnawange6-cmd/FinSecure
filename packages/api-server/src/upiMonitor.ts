@@ -261,32 +261,54 @@ export class UpiMonitoringEngine {
   }
 
   updatePolicy(updates: Partial<UpiMonitoringPolicy>): UpiMonitoringPolicy {
-    if (typeof updates.maxTxAmountInr === 'number' && updates.maxTxAmountInr > 0) {
+    if (
+      typeof updates.maxTxAmountInr === 'number' &&
+      Number.isFinite(updates.maxTxAmountInr) &&
+      updates.maxTxAmountInr > 0 &&
+      updates.maxTxAmountInr <= 10_000_000
+    ) {
       this.policy.maxTxAmountInr = updates.maxTxAmountInr;
     }
-    if (typeof updates.dailyLimitInr === 'number' && updates.dailyLimitInr > 0) {
+    if (
+      typeof updates.dailyLimitInr === 'number' &&
+      Number.isFinite(updates.dailyLimitInr) &&
+      updates.dailyLimitInr > 0 &&
+      updates.dailyLimitInr <= 100_000_000
+    ) {
       this.policy.dailyLimitInr = updates.dailyLimitInr;
     }
-    if (typeof updates.alertThreshold === 'number' && updates.alertThreshold >= 1 && updates.alertThreshold <= 100) {
-      this.policy.alertThreshold = updates.alertThreshold;
+    if (
+      typeof updates.alertThreshold === 'number' &&
+      Number.isFinite(updates.alertThreshold) &&
+      updates.alertThreshold >= 1 &&
+      updates.alertThreshold <= 100
+    ) {
+      this.policy.alertThreshold = Math.round(updates.alertThreshold);
     }
-    if (typeof updates.maxTxPerFrequencyWindow === 'number' && updates.maxTxPerFrequencyWindow >= 1) {
-      this.policy.maxTxPerFrequencyWindow = updates.maxTxPerFrequencyWindow;
+    if (
+      typeof updates.maxTxPerFrequencyWindow === 'number' &&
+      Number.isFinite(updates.maxTxPerFrequencyWindow) &&
+      updates.maxTxPerFrequencyWindow >= 1 &&
+      updates.maxTxPerFrequencyWindow <= 50
+    ) {
+      this.policy.maxTxPerFrequencyWindow = Math.round(updates.maxTxPerFrequencyWindow);
     }
     if (Array.isArray(updates.flaggedRecipients)) {
       this.policy.flaggedRecipients = Array.from(
         new Set(
           updates.flaggedRecipients
-            .map((r) => r.trim().toLowerCase())
-            .filter(Boolean),
+            .slice(0, 100)
+            .map((r) => (typeof r === 'string' ? r.trim().toLowerCase() : ''))
+            .filter((r) => r.includes('@') && r.length <= 120),
         ),
       );
     }
-    if (updates.enabledRules) {
-      this.policy.enabledRules = {
-        ...this.policy.enabledRules,
-        ...updates.enabledRules,
-      };
+    if (updates.enabledRules && typeof updates.enabledRules === 'object') {
+      for (const key of Object.keys(this.policy.enabledRules) as UpiRuleId[]) {
+        if (typeof updates.enabledRules[key] === 'boolean') {
+          this.policy.enabledRules[key] = updates.enabledRules[key];
+        }
+      }
     }
     if (updates.ruleWeights) {
       for (const [key, value] of Object.entries(updates.ruleWeights)) {
@@ -602,6 +624,9 @@ export class UpiMonitoringEngine {
     };
 
     this.transactions.push(record);
+    if (this.transactions.length > 2000) {
+      this.transactions.splice(0, this.transactions.length - 2000);
+    }
     return record;
   }
 

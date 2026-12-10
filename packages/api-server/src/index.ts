@@ -3,7 +3,7 @@ dotenv.config({ path: '../../.env' });
 
 import express from 'express';
 import cors from 'cors';
-import { createPublicClient, createWalletClient, http, parseAbi, encodeFunctionData, formatEther, formatUnits, getAddress, type Address } from 'viem';
+import { createPublicClient, createWalletClient, http, parseAbi, encodeFunctionData, formatEther, formatUnits, getAddress, isAddress, type Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { polygonAmoy } from 'viem/chains';
 import { PolicyEngine, AuditLogger, EIP7702Manager } from '@aspect-warden/policy-engine';
@@ -190,9 +190,11 @@ function isOriginAllowed(origin: string | undefined): boolean {
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
 app.use(cors({
@@ -204,11 +206,48 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '1mb' }));
 
+// Lightweight per-IP rate limiting for API routes (preserves 3s polling while blocking abuse)
+const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const READ_LIMIT_PER_MIN = 240;
+const WRITE_LIMIT_PER_MIN = 60;
+
+function apiRateLimiter(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  const now = Date.now();
+  const isWrite = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
+  const limit = isWrite ? WRITE_LIMIT_PER_MIN : READ_LIMIT_PER_MIN;
+  const key = `${req.ip || 'unknown'}:${isWrite ? 'write' : 'read'}`;
+
+  if (rateLimitBuckets.size > 5000) {
+    for (const [k, b] of rateLimitBuckets.entries()) {
+      if (b.resetAt <= now) rateLimitBuckets.delete(k);
+    }
+  }
+
+  let bucket = rateLimitBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
+    rateLimitBuckets.set(key, bucket);
+  }
+
+  bucket.count += 1;
+  if (bucket.count > limit) {
+    const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+    return;
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+}
+
 app.use((req, _res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
   next();
 });
 
+app.use('/api', apiRateLimiter);
 app.use('/api', requireSupabaseAuth);
 app.use('/api/upi', createUpiRouter());
 
@@ -289,7 +328,8 @@ app.get('/api/stats', (req, res) => {
 // -- GET /api/audit ----------------------------------------------------------
 
 app.get('/api/audit', (req, res) => {
-  const limit = parseInt(req.query.limit as string, 10) || 100;
+  const parsedLimit = parseInt(req.query.limit as string, 10);
+  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(500, parsedLimit) : 100;
   const agentId = req.query.agentId as string | undefined;
   const approvedParam = req.query.approved as string | undefined;
   let approvedFilter: boolean | undefined;
@@ -368,15 +408,21 @@ app.post('/api/create-session-key', async (req, res) => {
   const agent = agents.get(agentId);
   if (!agent) { res.status(404).json({ error: `Agent ${agentId} not found` }); return; }
   if (!agent.walletAddress) { res.status(400).json({ error: 'Agent has no wallet address configured' }); return; }
+  if (!isAddress(agent.walletAddress)) { res.status(400).json({ error: 'Configured agent wallet address is invalid' }); return; }
   if (!eip7702) { res.status(500).json({ error: 'Live mode not configured (need DEPLOYER_PRIVATE_KEY + POLICY_DELEGATE_ADDRESS)' }); return; }
+
+  const safeMaxPerTx = typeof maxPerTx === 'number' && Number.isFinite(maxPerTx) && maxPerTx > 0 && maxPerTx <= 1_000_000 ? maxPerTx : 100;
+  const safeDailyLimit = typeof dailyLimit === 'number' && Number.isFinite(dailyLimit) && dailyLimit > 0 && dailyLimit <= 10_000_000 ? dailyLimit : 500;
+  const safeValidFor = typeof validForSeconds === 'number' && Number.isFinite(validForSeconds) && validForSeconds > 0 && validForSeconds <= 365 * 86400 ? Math.round(validForSeconds) : 86400;
+  const safeCooldown = typeof cooldownSeconds === 'number' && Number.isFinite(cooldownSeconds) && cooldownSeconds >= 0 && cooldownSeconds <= 86400 ? Math.round(cooldownSeconds) : 60;
 
   try {
     const txHash = await eip7702.createSessionKey({
       agentAddress: agent.walletAddress as `0x${string}`,
-      maxPerTx: usdtUnits(maxPerTx || 100),
-      dailyLimit: usdtUnits(dailyLimit || 500),
-      validForSeconds: validForSeconds || 86400,
-      cooldownSeconds: cooldownSeconds || 60,
+      maxPerTx: usdtUnits(safeMaxPerTx),
+      dailyLimit: usdtUnits(safeDailyLimit),
+      validForSeconds: safeValidFor,
+      cooldownSeconds: safeCooldown,
     });
     agent.sessionKeyRevoked = false;
     res.json({ success: true, txHash, agentAddress: agent.walletAddress });
@@ -456,33 +502,65 @@ app.get('/api/agent/:id/on-chain-status', async (req, res) => {
 // -- POST /api/policy --------------------------------------------------------
 
 app.post('/api/policy', (req, res) => {
-  const { agentId, ...updates } = req.body;
-  if (!agentId) { res.status(400).json({ error: 'agentId is required' }); return; }
+  const { agentId, ...updates } = req.body ?? {};
+  if (typeof agentId !== 'string' || !agentId) { res.status(400).json({ error: 'agentId is required' }); return; }
   const agent = agents.get(agentId);
   if (!agent) { res.status(404).json({ error: `Agent ${agentId} not found` }); return; }
 
   const policyUpdates: Partial<AgentPolicy> = {};
-  if (typeof updates.maxPerTx === 'number' && Number.isFinite(updates.maxPerTx) && updates.maxPerTx > 0) {
+  if (updates.maxPerTx !== undefined) {
+    if (typeof updates.maxPerTx !== 'number' || !Number.isFinite(updates.maxPerTx) || updates.maxPerTx <= 0 || updates.maxPerTx > 1_000_000) {
+      res.status(400).json({ error: 'maxPerTx must be a positive number up to 1,000,000 USDT' }); return;
+    }
     policyUpdates.maxPerTx = usdtUnits(Math.round(updates.maxPerTx * 100) / 100);
   }
-  if (typeof updates.dailyLimit === 'number' && Number.isFinite(updates.dailyLimit) && updates.dailyLimit > 0) {
+  if (updates.dailyLimit !== undefined) {
+    if (typeof updates.dailyLimit !== 'number' || !Number.isFinite(updates.dailyLimit) || updates.dailyLimit <= 0 || updates.dailyLimit > 10_000_000) {
+      res.status(400).json({ error: 'dailyLimit must be a positive number up to 10,000,000 USDT' }); return;
+    }
     policyUpdates.dailyLimit = usdtUnits(Math.round(updates.dailyLimit * 100) / 100);
   }
-  if (typeof updates.requireApprovalAbove === 'number' && Number.isFinite(updates.requireApprovalAbove) && updates.requireApprovalAbove >= 0) {
+  if (updates.requireApprovalAbove !== undefined) {
+    if (typeof updates.requireApprovalAbove !== 'number' || !Number.isFinite(updates.requireApprovalAbove) || updates.requireApprovalAbove < 0 || updates.requireApprovalAbove > 1_000_000) {
+      res.status(400).json({ error: 'requireApprovalAbove must be between 0 and 1,000,000 USDT' }); return;
+    }
     policyUpdates.requireApprovalAbove = usdtUnits(Math.round(updates.requireApprovalAbove * 100) / 100);
   }
-  if (typeof updates.cooldownMs === 'number' && Number.isFinite(updates.cooldownMs) && updates.cooldownMs >= 0) {
+  if (updates.cooldownMs !== undefined) {
+    if (typeof updates.cooldownMs !== 'number' || !Number.isFinite(updates.cooldownMs) || updates.cooldownMs < 0 || updates.cooldownMs > 86_400_000) {
+      res.status(400).json({ error: 'cooldownMs must be between 0 and 86,400,000 ms' }); return;
+    }
     policyUpdates.cooldownMs = Math.round(updates.cooldownMs);
   }
-  if (Array.isArray(updates.blockedRecipients)) {
-    policyUpdates.blockedRecipients = Array.from(
-      new Set(updates.blockedRecipients.map((r: unknown) => String(r).trim().toLowerCase()).filter(Boolean)),
-    );
+  if (updates.blockedRecipients !== undefined) {
+    if (!Array.isArray(updates.blockedRecipients) || updates.blockedRecipients.length > 100) {
+      res.status(400).json({ error: 'blockedRecipients must be an array of at most 100 addresses' }); return;
+    }
+    const normalized: string[] = [];
+    for (const raw of updates.blockedRecipients) {
+      const addr = typeof raw === 'string' ? raw.trim() : '';
+      if (!addr) continue;
+      if (!isAddress(addr)) {
+        res.status(400).json({ error: `Invalid blockedRecipient address: ${addr}` }); return;
+      }
+      normalized.push(addr.toLowerCase());
+    }
+    policyUpdates.blockedRecipients = Array.from(new Set(normalized));
   }
-  if (Array.isArray(updates.allowedRecipients)) {
-    policyUpdates.allowedRecipients = Array.from(
-      new Set(updates.allowedRecipients.map((r: unknown) => String(r).trim().toLowerCase()).filter(Boolean)),
-    );
+  if (updates.allowedRecipients !== undefined) {
+    if (!Array.isArray(updates.allowedRecipients) || updates.allowedRecipients.length > 100) {
+      res.status(400).json({ error: 'allowedRecipients must be an array of at most 100 addresses' }); return;
+    }
+    const normalized: string[] = [];
+    for (const raw of updates.allowedRecipients) {
+      const addr = typeof raw === 'string' ? raw.trim() : '';
+      if (!addr) continue;
+      if (!isAddress(addr)) {
+        res.status(400).json({ error: `Invalid allowedRecipient address: ${addr}` }); return;
+      }
+      normalized.push(addr.toLowerCase());
+    }
+    policyUpdates.allowedRecipients = Array.from(new Set(normalized));
   }
 
   agent.engine.updatePolicy(policyUpdates);
@@ -492,9 +570,15 @@ app.post('/api/policy', (req, res) => {
 // -- POST /api/simulate (with optional on-chain validation) ------------------
 
 app.post('/api/simulate', async (req, res) => {
-  const { agentId, amount, recipient } = req.body;
-  if (!agentId || amount === undefined || !recipient) {
+  const { agentId, amount, recipient } = req.body ?? {};
+  if (typeof agentId !== 'string' || !agentId || amount === undefined || typeof recipient !== 'string' || !recipient) {
     res.status(400).json({ error: 'agentId, amount, and recipient are required' }); return;
+  }
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
+    res.status(400).json({ error: 'amount must be a positive number up to 1,000,000 USDT' }); return;
+  }
+  if (!isAddress(recipient)) {
+    res.status(400).json({ error: 'recipient must be a valid EVM address' }); return;
   }
   const agent = agents.get(agentId);
   if (!agent) { res.status(404).json({ error: `Agent ${agentId} not found` }); return; }
@@ -539,7 +623,7 @@ app.post('/api/simulate', async (req, res) => {
 
 app.get('/api/wallet-info', async (req, res) => {
   const address = req.query.address as string;
-  if (!address) { res.status(400).json({ error: 'address required' }); return; }
+  if (!address || !isAddress(address)) { res.status(400).json({ error: 'Valid EVM address required' }); return; }
   try {
     const [ethBalance, usdtBalance] = await Promise.all([
       publicClient.getBalance({ address: address as `0x${string}` }),
@@ -596,9 +680,15 @@ app.get('/api/faucet-info', (_req, res) => {
 const transferAbi = parseAbi(['function transfer(address to, uint256 amount) returns (bool)']);
 
 app.post('/api/execute-transfer', async (req, res) => {
-  const { agentId, amount, recipient } = req.body;
-  if (!agentId || amount === undefined || !recipient) {
+  const { agentId, amount, recipient } = req.body ?? {};
+  if (typeof agentId !== 'string' || !agentId || amount === undefined || typeof recipient !== 'string' || !recipient) {
     res.status(400).json({ error: 'agentId, amount, and recipient required' }); return;
+  }
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
+    res.status(400).json({ error: 'amount must be a positive number up to 1,000,000 USDT' }); return;
+  }
+  if (!isAddress(recipient)) {
+    res.status(400).json({ error: 'recipient must be a valid EVM address' }); return;
   }
   if (!DEPLOYER_KEY) { res.status(500).json({ error: 'DEPLOYER_PRIVATE_KEY not configured' }); return; }
 

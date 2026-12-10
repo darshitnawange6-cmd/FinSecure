@@ -111,6 +111,11 @@ export function AuditLogTab({
     URL.revokeObjectURL(url)
   }
 
+  const sanitizeCsvCell = (raw: string): string => {
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+    return `"${safe.replace(/"/g, '""')}"`
+  }
+
   const handleExportCSV = () => {
     const headers = ['Timestamp (IST)', 'Timestamp (ISO)', 'Agent', 'Approx. INR (₹)', 'Amount (USDT)', 'Counterparty', 'Risk Score', 'Rule Triggered', 'Result', 'Reason']
     const rows = filteredEntries.map(e => {
@@ -128,8 +133,8 @@ export function AuditLogTab({
         e.reason,
       ]
     })
-    const csv = [headers, ...rows].map(row => row.map(cell => `"${cell}"`).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
+    const csv = [headers, ...rows].map(row => row.map(cell => sanitizeCsvCell(String(cell))).join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
