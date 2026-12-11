@@ -49,6 +49,24 @@ export function AuthCallbackPage({
         searchParams.get('error_description') || hashParams.get('error_description') || ''
 
       if (errCode || errName || errDesc) {
+        // Supabase may complete verification, then redirect with an error (for
+        // example, when the confirmation link is opened a second time). Prefer
+        // the confirmed session state over the stale URL error in that case.
+        try {
+          const { data: existing, error: sessionErr } = await supabase.auth.getSession()
+          if (sessionErr) throw sessionErr
+          const existingUser = existing.session?.user
+          if (existingUser && getEmailConfirmedAt(existingUser)) {
+            if (!active) return
+            setVerifiedEmail(existingUser.email ?? '')
+            setHasSession(true)
+            setStatus('success')
+            setMessage('Your email is verified. You can return to FinSecure.')
+            return
+          }
+        } catch {
+          // Continue with the link's original error when no confirmed session exists.
+        }
         if (!active) return
         const combined = `${errCode} ${errName} ${errDesc}`.toLowerCase()
         if (combined.includes('expired') || errCode === 'otp_expired') {
@@ -89,7 +107,7 @@ export function AuthCallbackPage({
           setVerifiedEmail(user.email ?? '')
           setHasSession(Boolean(data.session))
           setStatus('success')
-          setMessage('Your email address has been verified.')
+          setMessage('Your email is verified. You can return to FinSecure.')
           return
         }
 
@@ -109,7 +127,7 @@ export function AuthCallbackPage({
           setVerifiedEmail(user.email ?? '')
           setHasSession(Boolean(data.session))
           setStatus('success')
-          setMessage('Your email address has been verified.')
+          setMessage('Your email is verified. You can return to FinSecure.')
           return
         }
 
@@ -129,7 +147,7 @@ export function AuthCallbackPage({
           setVerifiedEmail(user.email ?? '')
           setHasSession(Boolean(data.session))
           setStatus('success')
-          setMessage('Your email address has been verified.')
+          setMessage('Your email is verified. You can return to FinSecure.')
           return
         }
 
@@ -143,7 +161,7 @@ export function AuthCallbackPage({
           setVerifiedEmail(existingUser.email ?? '')
           setHasSession(true)
           setStatus('success')
-          setMessage('Your email address has been verified.')
+          setMessage('Your email is verified. You can return to FinSecure.')
           return
         }
 
