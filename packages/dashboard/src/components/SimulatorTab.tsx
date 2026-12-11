@@ -8,7 +8,7 @@ import {
 import { RiskMeter } from './RiskMeter'
 import { USDT_DIVISOR, APPROX_USD_TO_INR_RATE } from '../constants'
 import { apiFetch } from '../lib/api'
-import { formatApproxInr, formatDateTimeIST, formatTokenWithApproxInr } from '../lib/formatters'
+import { formatApproxInr, formatDateTimeIST, formatInrAmount, formatTokenWithApproxInr } from '../lib/formatters'
 
 interface PolicyDecision {
   approved: boolean
@@ -1290,7 +1290,8 @@ function FreeformSimulator({
     setResult(null)
     setError(null)
     try {
-      const decision = await onSimulate(selectedAgent.id, numAmount, recipient.trim())
+      const amountInUsdt = numAmount / APPROX_USD_TO_INR_RATE
+      const decision = await onSimulate(selectedAgent.id, amountInUsdt, recipient.trim())
       setResult(decision)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Simulation request failed')
@@ -1335,10 +1336,7 @@ function FreeformSimulator({
                     <span className="text-sm font-semibold text-slate-800">{agent.label}</span>
                   </div>
                   <p className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    max {formatApproxInr(agent.maxPerTx, { decimals: false })}/tx · {formatApproxInr(agent.dailyLimit, { decimals: false })}/day
-                  </p>
-                  <p className="text-[9px] text-slate-400 font-mono">
-                    ({agent.maxPerTx} / {agent.dailyLimit} USDT)
+                    Per transfer {formatInrAmount(agent.maxPerTx * APPROX_USD_TO_INR_RATE, { decimals: false })} · Daily {formatInrAmount(agent.dailyLimit * APPROX_USD_TO_INR_RATE, { decimals: false })}
                   </p>
                 </button>
               )
@@ -1379,10 +1377,10 @@ function FreeformSimulator({
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
             <div className="flex-1">
               <label className="text-xs text-slate-500 block mb-1">
-                On-Chain Amount (USDT)
+                Transfer Amount (₹)
                 {amount && Number(amount) > 0 && (
                   <span className="ml-2 font-mono text-orange-600 font-semibold">
-                    {formatApproxInr(Number(amount))} eq.
+                    {formatInrAmount(Number(amount), { decimals: true })}
                   </span>
                 )}
               </label>
@@ -1390,17 +1388,19 @@ function FreeformSimulator({
                 type="number"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="Enter amount..."
+                min="0.01"
+                step="0.01"
+                placeholder="Enter rupee amount..."
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
               />
               <div className="flex flex-wrap gap-1 mt-1">
-                {[1, 5, 10, 25, 50, 100, 200].map(qa => (
+                {[100, 500, 1000, 2500, 5000, 10000, 20000].map(qa => (
                   <button
                     key={qa}
                     onClick={() => setAmount(String(qa))}
                     className="bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded px-2 py-0.5 text-[11px] font-mono text-slate-600"
                   >
-                    {qa}
+                    ₹{qa.toLocaleString('en-IN')}
                   </button>
                 ))}
               </div>
@@ -1414,6 +1414,8 @@ function FreeformSimulator({
               {loading ? 'Evaluating...' : 'Simulate'}
             </button>
           </div>
+
+          <p className="text-[11px] text-slate-400">Policy limits are shown in rupees using the configured approximate conversion rate of ₹{APPROX_USD_TO_INR_RATE.toFixed(2)} per unit.</p>
 
           {error && (
             <div role="alert" className="rounded-lg p-3 border bg-amber-50 border-amber-200">
@@ -1448,7 +1450,7 @@ function FreeformSimulator({
 
               {result.approved && result.transactionDetails && (
                 <p className="text-sm font-mono text-emerald-800 mb-1">
-                  {formatTokenWithApproxInr(Number(result.transactionDetails.value) / USDT_DIVISOR)} sent
+                  Amount evaluated: {formatInrAmount((Number(result.transactionDetails.value) / USDT_DIVISOR) * APPROX_USD_TO_INR_RATE, { decimals: true })}
                 </p>
               )}
 

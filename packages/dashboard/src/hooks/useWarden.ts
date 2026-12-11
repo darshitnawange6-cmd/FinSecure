@@ -267,8 +267,8 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
   }
 
   const simulateTransaction = async (agentId: string, amount: number, recipient: string): Promise<PolicyDecision> => {
-    const endpoint = apiMode?.mode === 'live' ? '/api/execute-transfer' : '/api/simulate'
-    const res = await apiFetch(endpoint, {
+    // Simulator actions only evaluate policy. They must never submit a live transfer.
+    const res = await apiFetch('/api/simulate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agentId, amount, recipient }),
