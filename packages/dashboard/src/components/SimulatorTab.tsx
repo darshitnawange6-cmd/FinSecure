@@ -740,12 +740,16 @@ function ScenarioRunner({
   onSimulate,
   results,
   setResults,
+  errors,
+  setErrors,
   freezeResults,
   setFreezeResults,
 }: {
   onSimulate: (agentId: string, amount: number, recipient: string) => Promise<PolicyDecision>
   results: Map<number, PolicyDecision>
   setResults: React.Dispatch<React.SetStateAction<Map<number, PolicyDecision>>>
+  errors: Map<number, string>
+  setErrors: React.Dispatch<React.SetStateAction<Map<number, string>>>
   freezeResults: Map<number, FreezeResult>
   setFreezeResults: React.Dispatch<React.SetStateAction<Map<number, FreezeResult>>>
 }) {
@@ -757,12 +761,18 @@ function ScenarioRunner({
 
   const actStyle = ACT_STYLES[scenario.act]
   const result = results.get(scenario.id)
+  const simulationError = errors.get(scenario.id)
   const freezeResult = freezeResults.get(scenario.id)
   const progressPercent = ((currentIndex + 1) / SCENARIOS.length) * 100
 
   const effectiveResult = result ?? freezeResult?.simulateAfterFreeze ?? null
 
   const runScenario = async () => {
+    setErrors(prev => {
+      const next = new Map(prev)
+      next.delete(scenario.id)
+      return next
+    })
     setRunning(true)
     try {
       if (scenario.isDemo) {
@@ -813,17 +823,9 @@ function ScenarioRunner({
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Simulation failed'
-      const fallback: PolicyDecision = {
-        approved: false,
-        reason: message,
-        ruleTriggered: 'error',
-        timestamp: Date.now(),
-        agentId: scenario.agentId,
-        transactionDetails: { to: scenario.recipient, value: '0', chain: 'Polygon Amoy' },
-      }
-      setResults(prev => {
+      setErrors(prev => {
         const next = new Map(prev)
-        next.set(scenario.id, fallback)
+        next.set(scenario.id, message)
         return next
       })
     } finally {
@@ -915,6 +917,14 @@ function ScenarioRunner({
             result={effectiveResult}
             failingRule={effectiveResult?.ruleTriggered ?? (freezeResult ? 'frozen' : null)}
           />
+        )}
+
+        {simulationError && (
+          <div role="alert" className="rounded-lg p-3 border bg-amber-50 border-amber-200">
+            <p className="text-sm font-bold text-amber-900">Could not evaluate transaction</p>
+            <p className="text-xs text-amber-800 mt-1">{simulationError}</p>
+            <p className="text-xs text-amber-800 mt-1">No policy decision was made. Check the API/authentication service and retry.</p>
+          </div>
         )}
 
         {/* Run button — 60% width centered */}
@@ -1476,6 +1486,7 @@ interface Props {
 
 export function SimulatorTab({ onSimulate, auditLog: _auditLog, loading = false }: Props) {
   const [results, setResults] = useState<Map<number, PolicyDecision>>(new Map())
+  const [errors, setErrors] = useState<Map<number, string>>(new Map())
   const [freezeResults, setFreezeResults] = useState<Map<number, FreezeResult>>(new Map())
   const [rulesExpanded, setRulesExpanded] = useState(false)
 
@@ -1530,6 +1541,8 @@ export function SimulatorTab({ onSimulate, auditLog: _auditLog, loading = false 
         onSimulate={onSimulate}
         results={results}
         setResults={setResults}
+        errors={errors}
+        setErrors={setErrors}
         freezeResults={freezeResults}
         setFreezeResults={setFreezeResults}
       />
