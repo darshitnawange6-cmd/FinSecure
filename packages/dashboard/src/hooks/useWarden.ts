@@ -27,6 +27,7 @@ interface AuditEntry {
 interface PolicyDecision {
   approved: boolean
   reason: string
+  requestPurpose?: string
   ruleTriggered: string | null
   riskScore?: number
   timestamp: number
@@ -267,12 +268,12 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
     return res.ok
   }
 
-  const simulateTransaction = async (agentId: string, amount: number, recipient: string): Promise<PolicyDecision> => {
+  const simulateTransaction = async (agentId: string, amount: number, recipient: string, purpose?: string): Promise<PolicyDecision> => {
     // Simulator actions only evaluate policy. They must never submit a live transfer.
     const res = await apiFetch('/api/simulate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId, amount, recipient }),
+      body: JSON.stringify({ agentId, amount, recipient, purpose }),
     })
     const decision = await res.json() as Partial<PolicyDecision> & { error?: string }
     if (!res.ok && decision.approved === undefined) {

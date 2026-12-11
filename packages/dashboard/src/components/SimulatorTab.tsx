@@ -14,6 +14,7 @@ import { formatApproxInr, formatDateTimeIST, formatInrAmount, formatTokenWithApp
 interface PolicyDecision {
   approved: boolean
   reason: string
+  requestPurpose?: string
   ruleTriggered: string | null
   riskScore?: number
   timestamp: number
@@ -30,6 +31,7 @@ interface PolicyDecision {
 interface AuditEntry {
   approved: boolean
   reason: string
+  requestPurpose?: string
   ruleTriggered: string | null
   riskScore?: number
   timestamp: number
@@ -1275,13 +1277,14 @@ function FreeformSimulator({
   onSimulate,
   agents,
 }: {
-  onSimulate: (agentId: string, amount: number, recipient: string) => Promise<PolicyDecision>
+  onSimulate: (agentId: string, amount: number, recipient: string, purpose?: string) => Promise<PolicyDecision>
   agents: AgentInfo[]
 }) {
   const [expanded, setExpanded] = useState(false)
   const [selectedAgent, setSelectedAgent] = useState<FreeformAgent>(FREEFORM_AGENTS[0])
   const [amount, setAmount] = useState('')
   const [recipient, setRecipient] = useState(RECIPIENT_PRESETS[0]?.address ?? '')
+  const [purpose, setPurpose] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<PolicyDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -1324,22 +1327,40 @@ function FreeformSimulator({
     }
   }
 
-  const handleSimulate = useCallback(async () => {
-    const numAmount = Number(amount)
-    if (!numAmount || numAmount <= 0 || !recipient.trim()) return
+  const submitPayment = useCallback(async (agent: FreeformAgent, amountRupees: number, to: string, requestPurpose: string) => {
+    if (!Number.isFinite(amountRupees) || amountRupees <= 0 || !to.trim() || !requestPurpose.trim()) {
+      setError('Enter a positive amount, recipient address, and payment purpose.')
+      return
+    }
     setLoading(true)
     setResult(null)
     setError(null)
     try {
-      const amountInUsdt = numAmount / APPROX_USD_TO_INR_RATE
-      const decision = await onSimulate(selectedAgent.id, amountInUsdt, recipient.trim())
+      const amountInUsdt = amountRupees / APPROX_USD_TO_INR_RATE
+      const decision = await onSimulate(agent.id, amountInUsdt, to.trim(), requestPurpose.trim())
       setResult(decision)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Simulation request failed')
     } finally {
       setLoading(false)
     }
-  }, [amount, selectedAgent.id, recipient, onSimulate])
+  }, [onSimulate])
+
+  const handleSimulate = useCallback(() => {
+    void submitPayment(selectedAgent, Number(amount), recipient, purpose)
+  }, [amount, selectedAgent, recipient, purpose, submitPayment])
+
+  const runDemoScenario = (agentId: string, amountRupees: number, requestPurpose: string) => {
+    const agent = FREEFORM_AGENTS.find(candidate => candidate.id === agentId)
+    if (!agent) return
+    const demoRecipient = RECIPIENT_PRESETS[0]?.address
+    if (!demoRecipient) return
+    setSelectedAgent(agent)
+    setAmount(String(amountRupees))
+    setRecipient(demoRecipient)
+    setPurpose(requestPurpose)
+    void submitPayment(agent, amountRupees, demoRecipient, requestPurpose)
+  }
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -1349,8 +1370,8 @@ function FreeformSimulator({
       >
         <div className="flex items-center gap-2">
           <Target className="w-4 h-4 text-slate-400" />
-          <span className="text-sm font-semibold text-slate-700">Custom Simulator</span>
-          <span className="text-xs text-slate-400 hidden sm:inline">Test any agent, amount, or recipient address</span>
+          <span className="text-sm font-semibold text-slate-700">Request a Payment (Demo)</span>
+          <span className="text-xs text-slate-400 hidden sm:inline">Policy-check a simulated payment request</span>
         </div>
         {expanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
       </button>
@@ -1420,6 +1441,19 @@ function FreeformSimulator({
             </div>
           </div>
 
+          <div>
+            <label htmlFor="payment-request-purpose" className="text-xs text-slate-500 block mb-1">Payment purpose</label>
+            <input
+              id="payment-request-purpose"
+              type="text"
+              maxLength={200}
+              value={purpose}
+              onChange={(e) => setPurpose(e.target.value)}
+              placeholder="For example: contractor invoice"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+            />
+          </div>
+
           {/* Amount + Simulate inline */}
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
             <div className="flex-1">
@@ -1458,11 +1492,33 @@ function FreeformSimulator({
               className="bg-orange-600 hover:bg-orange-700 disabled:bg-slate-200 disabled:text-slate-400 text-white px-5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shrink-0"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              {loading ? 'Evaluating...' : 'Simulate'}
+              {loading ? 'Checking policy...' : 'Request Payment'}
             </button>
           </div>
 
           <p className="text-[11px] text-slate-400">Policy limits are shown in rupees using the configured approximate conversion rate of ₹{APPROX_USD_TO_INR_RATE.toFixed(2)} per unit.</p>
+          <p className="text-[11px] text-slate-400">Demo only: approved requests are recorded against the agent cap; no funds are sent.</p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => runDemoScenario('agent-aggressive', 425, 'Routine demo contractor payment')}
+              className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              Run approved example · ₹425
+              <span className="block text-[10px] font-normal mt-0.5">Aggressive agent · within default limits</span>
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => runDemoScenario('agent-conservative', 1000, 'Demo request above transfer cap')}
+              className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-left text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+            >
+              Run blocked example · ₹1,000
+              <span className="block text-[10px] font-normal mt-0.5">Conservative agent · above default ₹850 cap</span>
+            </button>
+          </div>
 
           {error && (
             <div role="alert" className="rounded-lg p-3 border bg-amber-50 border-amber-200">
@@ -1481,12 +1537,12 @@ function FreeformSimulator({
                 {result.approved ? (
                   <>
                     <CheckCircle className="w-5 h-5 text-emerald-600" />
-                    <span className="text-sm font-bold text-emerald-700 font-mono">APPROVED</span>
+                    <span className="text-sm font-bold text-emerald-700 font-mono">SIMULATED PAYMENT APPROVED</span>
                   </>
                 ) : (
                   <>
                     <XCircle className="w-5 h-5 text-red-600" />
-                    <span className="text-sm font-bold text-red-700 font-mono">BLOCKED</span>
+                    <span className="text-sm font-bold text-red-700 font-mono">PAYMENT REQUEST BLOCKED</span>
                   </>
                 )}
               </div>
@@ -1497,8 +1553,12 @@ function FreeformSimulator({
 
               {result.approved && result.transactionDetails && (
                 <p className="text-sm font-mono text-emerald-800 mb-1">
-                  Amount evaluated: {formatInrAmount((Number(result.transactionDetails.value) / USDT_DIVISOR) * APPROX_USD_TO_INR_RATE, { decimals: true })}
+                  Simulated amount: {formatInrAmount((Number(result.transactionDetails.value) / USDT_DIVISOR) * APPROX_USD_TO_INR_RATE, { decimals: true })}
                 </p>
+              )}
+
+              {result.requestPurpose && (
+                <p className="text-xs text-slate-600 mb-1">Purpose: {result.requestPurpose}</p>
               )}
 
               {!result.approved && result.ruleTriggered && (

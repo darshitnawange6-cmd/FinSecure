@@ -645,7 +645,7 @@ app.post('/api/policy', (req, res) => {
 // -- POST /api/simulate (with optional on-chain validation) ------------------
 
 app.post('/api/simulate', async (req, res) => {
-  const { agentId, amount, recipient } = req.body ?? {};
+  const { agentId, amount, recipient, purpose } = req.body ?? {};
   if (typeof agentId !== 'string' || !agentId || amount === undefined || typeof recipient !== 'string' || !recipient) {
     res.status(400).json({ error: 'agentId, amount, and recipient are required' }); return;
   }
@@ -655,12 +655,18 @@ app.post('/api/simulate', async (req, res) => {
   if (!isAddress(recipient)) {
     res.status(400).json({ error: 'recipient must be a valid EVM address' }); return;
   }
+  if (purpose !== undefined && (typeof purpose !== 'string' || purpose.trim().length > 200)) {
+    res.status(400).json({ error: 'purpose must be text up to 200 characters' }); return;
+  }
+  const requestPurpose = typeof purpose === 'string' && purpose.trim()
+    ? purpose.trim()
+    : 'Policy simulation';
   const agent = agents.get(agentId);
   if (!agent) { res.status(404).json({ error: `Agent ${agentId} not found` }); return; }
 
   if (agent.frozen) {
     const frozenDecision: PolicyDecision = {
-      approved: false, simulation: true, reason: 'Agent is frozen — all transactions blocked',
+      approved: false, simulation: true, requestPurpose, reason: 'Agent is frozen — all transactions blocked',
       ruleTriggered: 'frozen', timestamp: Date.now(), agentId,
       transactionDetails: { to: recipient, value: usdtUnits(amount), token: USDT_ADDRESS, chain: NETWORK_SLUG },
     };
@@ -672,7 +678,7 @@ app.post('/api/simulate', async (req, res) => {
 
   const value = usdtUnits(amount);
   const decision = agent.engine.evaluate(recipient, value, USDT_ADDRESS, NETWORK_SLUG);
-  const simulationDecision: PolicyDecision = { ...decision, simulation: true };
+  const simulationDecision: PolicyDecision = { ...decision, simulation: true, requestPurpose };
 
   // On-chain double-check if live
   let onChainApproved: boolean | null = null;

@@ -22,6 +22,7 @@ function relativeTime(timestampMs: number): string {
 interface AuditEntry {
   approved: boolean
   simulation?: boolean
+  requestPurpose?: string
   reason: string
   ruleTriggered: string | null
   riskScore?: number
@@ -638,6 +639,9 @@ export function LiveDashboardTab({
                       <span className="text-xs font-mono text-slate-400">
                         {entry.transactionDetails.to.slice(0, 8)}...
                       </span>
+                      {entry.requestPurpose && (
+                        <span className="text-xs text-slate-500">{entry.requestPurpose}</span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {entry.riskScore !== undefined && (
