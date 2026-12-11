@@ -196,7 +196,7 @@ const ALLOWED_ORIGINS = new Set<string>([
 ]);
 const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
-function isOriginAllowed(origin: string | undefined): boolean {
+export function isOriginAllowed(origin: string | undefined): boolean {
   if (!origin) return true;
   const normalized = normalizeOrigin(origin);
   if (ALLOWED_ORIGINS.has(normalized)) return true;
@@ -206,7 +206,7 @@ function isOriginAllowed(origin: string | undefined): boolean {
   return false;
 }
 
-const app = express();
+export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use((_req, res, next) => {
@@ -215,7 +215,7 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
-const corsOptions: cors.CorsOptions = {
+export const corsOptions: cors.CorsOptions = {
   origin(origin, callback) {
     callback(null, isOriginAllowed(origin));
   },
@@ -853,14 +853,16 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 
 createAgents();
 
-app.listen(API_PORT, '0.0.0.0', () => {
-  const agentIds = Array.from(agents.keys()).join(', ');
-  console.log(`[FinSecure API] Server running on 0.0.0.0:${API_PORT}`);
-  console.log(`[FinSecure API] Mode: ${isLiveMode ? 'LIVE (Polygon Amoy)' : 'SIMULATED (Polygon Amoy)'}`);
-  console.log(`[FinSecure API] Agents: ${agentIds}`);
-  logAuthStartupDiagnostics();
-  if (isLiveMode) {
-    console.log(`[FinSecure API] PolicyDelegate: ${POLICY_DELEGATE}`);
-    console.log(`[FinSecure API] Deployer: ${privateKeyToAccount(`0x${DEPLOYER_KEY}` as `0x${string}`).address}`);
-  }
-});
+if (process.env.FINSECURE_DISABLE_AUTOSTART !== 'true') {
+  app.listen(API_PORT, '0.0.0.0', () => {
+    const agentIds = Array.from(agents.keys()).join(', ');
+    console.log(`[FinSecure API] Server running on 0.0.0.0:${API_PORT}`);
+    console.log(`[FinSecure API] Mode: ${isLiveMode ? 'LIVE (Polygon Amoy)' : 'SIMULATED (Polygon Amoy)'}`);
+    console.log(`[FinSecure API] Agents: ${agentIds}`);
+    logAuthStartupDiagnostics();
+    if (isLiveMode) {
+      console.log(`[FinSecure API] PolicyDelegate: ${POLICY_DELEGATE}`);
+      console.log(`[FinSecure API] Deployer: ${privateKeyToAccount(`0x${DEPLOYER_KEY}` as `0x${string}`).address}`);
+    }
+  });
+}
