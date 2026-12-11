@@ -5,6 +5,7 @@ import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import {
   createSupabaseAuthMiddleware,
   getAuthDiagnosticSummary,
+  logAuthStartupDiagnostics,
   resetCachedSupabaseClient,
   type AuthenticatedRequest,
 } from '../src/supabaseAuth.js';
@@ -202,5 +203,28 @@ describe('Supabase Auth Middleware — Error Classification & Token Verification
       fullName: 'Aarav Test',
       emailConfirmedAt: '2026-12-10T10:00:00Z',
     });
+  });
+
+  it('logs startup auth diagnostic status cleanly without exposing secret values', () => {
+    const logs: string[] = [];
+    const origLog = console.log;
+    const origErr = console.error;
+    console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+    console.error = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+
+    try {
+      logAuthStartupDiagnostics();
+      const secretKey = 'sb_publishable_secret_value_should_never_log';
+      process.env.SUPABASE_URL = 'https://pvjlhrcrcqxwgpatvzzk.supabase.co';
+      process.env.SUPABASE_ANON_KEY = secretKey;
+      logAuthStartupDiagnostics();
+
+      assert.ok(logs.some((l) => l.includes('authConfigured=false SUPABASE_URL=missing SUPABASE_ANON_KEY=missing')));
+      assert.ok(logs.some((l) => l.includes('authConfigured=true SUPABASE_URL=set (host=pvjlhrcrcqxwgpatvzzk.supabase.co) SUPABASE_ANON_KEY=set (format=sb_publishable)')));
+      assert.ok(logs.every((l) => !l.includes(secretKey)));
+    } finally {
+      console.log = origLog;
+      console.error = origErr;
+    }
   });
 });

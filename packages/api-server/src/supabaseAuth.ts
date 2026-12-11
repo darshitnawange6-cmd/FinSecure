@@ -117,14 +117,19 @@ export function getAuthDiagnosticSummary(): AuthDiagnosticSummary {
 
 export function logAuthStartupDiagnostics(): void {
   const summary = getAuthDiagnosticSummary();
+  const hasUrl = !summary.missingVars.includes('SUPABASE_URL');
+  const hasKey = !summary.missingVars.includes('SUPABASE_ANON_KEY');
+
   if (summary.configured) {
     console.log(
-      `[FinSecure Auth] Supabase verification configured (host=${summary.urlHost}, keyFormat=${summary.keyFormat})`,
+      `[FinSecure Auth] Startup check: authConfigured=true SUPABASE_URL=set (host=${summary.urlHost}) SUPABASE_ANON_KEY=set (format=${summary.keyFormat})`,
     );
     return;
   }
 
-  console.error(`[FinSecure Auth] MISCONFIGURED: ${summary.reason}`);
+  console.error(
+    `[FinSecure Auth] Startup check: authConfigured=false SUPABASE_URL=${hasUrl ? 'set' : 'missing'} SUPABASE_ANON_KEY=${hasKey ? 'set' : 'missing'} reason="${summary.reason}"`,
+  );
   if (summary.hasViteFallbackVarsOnly) {
     console.error(
       '[FinSecure Auth] Detected VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY in environment, but the API requires SUPABASE_URL and SUPABASE_ANON_KEY.',
