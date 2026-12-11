@@ -83,6 +83,7 @@ function AuthenticatedDashboard({ user, onLogout, loggingOut }: DashboardProps) 
           <SimulatorTab
             onSimulate={simulateTransaction}
             auditLog={auditLog}
+            agents={agents}
             loading={loading}
           />
         )}

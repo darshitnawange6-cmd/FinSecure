@@ -6,6 +6,7 @@ import {
   Snowflake, BarChart3, Circle,
 } from 'lucide-react'
 import { RiskMeter } from './RiskMeter'
+import type { AgentInfo } from '../hooks/useWarden'
 import { USDT_DIVISOR, APPROX_USD_TO_INR_RATE } from '../constants'
 import { apiFetch } from '../lib/api'
 import { formatApproxInr, formatDateTimeIST, formatInrAmount, formatTokenWithApproxInr } from '../lib/formatters'
@@ -1272,8 +1273,10 @@ interface FreeformAgent {
 
 function FreeformSimulator({
   onSimulate,
+  agents,
 }: {
   onSimulate: (agentId: string, amount: number, recipient: string) => Promise<PolicyDecision>
+  agents: AgentInfo[]
 }) {
   const [expanded, setExpanded] = useState(false)
   const [selectedAgent, setSelectedAgent] = useState<FreeformAgent>(FREEFORM_AGENTS[0])
@@ -1282,6 +1285,11 @@ function FreeformSimulator({
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<PolicyDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const getPolicyLimit = (agentId: string, key: 'maxPerTx' | 'dailyLimit', fallback: number) => {
+    const raw = agents.find(agent => agent.id === agentId)?.policy[key]
+    const baseUnits = Number(raw)
+    return Number.isFinite(baseUnits) && baseUnits >= 0 ? baseUnits / USDT_DIVISOR : fallback
+  }
 
   const handleSimulate = useCallback(async () => {
     const numAmount = Number(amount)
@@ -1321,6 +1329,8 @@ function FreeformSimulator({
             {FREEFORM_AGENTS.map(agent => {
               const AgentIcon = agent.icon
               const isSelected = selectedAgent.id === agent.id
+              const maxPerTx = getPolicyLimit(agent.id, 'maxPerTx', agent.maxPerTx)
+              const dailyLimit = getPolicyLimit(agent.id, 'dailyLimit', agent.dailyLimit)
               return (
                 <button
                   key={agent.id}
@@ -1336,7 +1346,7 @@ function FreeformSimulator({
                     <span className="text-sm font-semibold text-slate-800">{agent.label}</span>
                   </div>
                   <p className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    Per transfer {formatInrAmount(agent.maxPerTx * APPROX_USD_TO_INR_RATE, { decimals: false })} · Daily {formatInrAmount(agent.dailyLimit * APPROX_USD_TO_INR_RATE, { decimals: false })}
+                    Per transfer {formatInrAmount(maxPerTx * APPROX_USD_TO_INR_RATE, { decimals: false })} · Daily {formatInrAmount(dailyLimit * APPROX_USD_TO_INR_RATE, { decimals: false })}
                   </p>
                 </button>
               )
@@ -1495,10 +1505,11 @@ function FreeformSimulator({
 interface Props {
   onSimulate: (agentId: string, amount: number, recipient: string) => Promise<PolicyDecision>
   auditLog: AuditEntry[]
+  agents: AgentInfo[]
   loading?: boolean
 }
 
-export function SimulatorTab({ onSimulate, auditLog: _auditLog, loading = false }: Props) {
+export function SimulatorTab({ onSimulate, auditLog: _auditLog, agents, loading = false }: Props) {
   const [results, setResults] = useState<Map<number, PolicyDecision>>(new Map())
   const [errors, setErrors] = useState<Map<number, string>>(new Map())
   const [freezeResults, setFreezeResults] = useState<Map<number, FreezeResult>>(new Map())
@@ -1584,7 +1595,7 @@ export function SimulatorTab({ onSimulate, auditLog: _auditLog, loading = false 
       </div>
 
       {/* Free-form Simulator */}
-      <FreeformSimulator onSimulate={onSimulate} />
+      <FreeformSimulator onSimulate={onSimulate} agents={agents} />
     </div>
   )
 }
