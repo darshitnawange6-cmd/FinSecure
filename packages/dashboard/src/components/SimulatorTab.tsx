@@ -1285,10 +1285,43 @@ function FreeformSimulator({
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<PolicyDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const getPolicyLimit = (agentId: string, key: 'maxPerTx' | 'dailyLimit', fallback: number) => {
+  const getPolicyLimit = (agentId: string, key: 'maxPerTx' | 'dailyLimit' | 'requireApprovalAbove', fallback: number) => {
     const raw = agents.find(agent => agent.id === agentId)?.policy[key]
     const baseUnits = Number(raw)
     return Number.isFinite(baseUnits) && baseUnits >= 0 ? baseUnits / USDT_DIVISOR : fallback
+  }
+  const getResultReason = (decision: PolicyDecision): string => {
+    if (decision.approved) return 'All policy checks passed.'
+    const amountInRupees = decision.transactionDetails
+      ? (Number(decision.transactionDetails.value) / USDT_DIVISOR) * APPROX_USD_TO_INR_RATE
+      : Number(amount)
+    const amountText = formatInrAmount(amountInRupees, { decimals: true })
+    switch (decision.ruleTriggered) {
+      case 'maxPerTx':
+        return `Transfer amount ${amountText} exceeds the per-transfer limit of ${formatInrAmount(getPolicyLimit(selectedAgent.id, 'maxPerTx', selectedAgent.maxPerTx) * APPROX_USD_TO_INR_RATE, { decimals: true })}.`
+      case 'requireApproval':
+        return `Transfer amount ${amountText} exceeds the approval threshold of ${formatInrAmount(getPolicyLimit(selectedAgent.id, 'requireApprovalAbove', selectedAgent.requireApprovalAbove) * APPROX_USD_TO_INR_RATE, { decimals: true })}. Human approval is required.`
+      case 'dailyLimit':
+        return `Transfer amount ${amountText} would exceed the agent's daily spending limit.`
+      case 'weeklyLimit':
+        return `Transfer amount ${amountText} would exceed the agent's weekly spending limit.`
+      case 'monthlyLimit':
+        return `Transfer amount ${amountText} would exceed the agent's monthly spending limit.`
+      case 'minPerTx':
+        return `Transfer amount ${amountText} is below the minimum allowed amount.`
+      case 'velocityRampUp':
+        return `Transfer amount ${amountText} exceeds the agent's current ramp-up limit.`
+      case 'perTokenLimit':
+        return `Transfer amount ${amountText} exceeds the limit for this token.`
+      case 'cooldown':
+        return 'The agent is in its cooldown period. Wait before simulating another transfer.'
+      case 'anomalyDetection':
+        return 'Anomaly detection flagged this transfer.'
+      case 'frozen':
+        return 'This agent is frozen, so transfers are blocked.'
+      default:
+        return `This transfer was blocked by the ${decision.ruleTriggered || 'configured policy'} rule.`
+    }
   }
 
   const handleSimulate = useCallback(async () => {
@@ -1331,6 +1364,7 @@ function FreeformSimulator({
               const isSelected = selectedAgent.id === agent.id
               const maxPerTx = getPolicyLimit(agent.id, 'maxPerTx', agent.maxPerTx)
               const dailyLimit = getPolicyLimit(agent.id, 'dailyLimit', agent.dailyLimit)
+              const approvalThreshold = getPolicyLimit(agent.id, 'requireApprovalAbove', agent.requireApprovalAbove)
               return (
                 <button
                   key={agent.id}
@@ -1347,6 +1381,9 @@ function FreeformSimulator({
                   </div>
                   <p className="text-[10px] text-slate-400 font-mono mt-0.5">
                     Per transfer {formatInrAmount(maxPerTx * APPROX_USD_TO_INR_RATE, { decimals: false })} · Daily {formatInrAmount(dailyLimit * APPROX_USD_TO_INR_RATE, { decimals: false })}
+                  </p>
+                  <p className="text-[10px] text-slate-400 font-mono">
+                    Approval required above {formatInrAmount(approvalThreshold * APPROX_USD_TO_INR_RATE, { decimals: false })}
                   </p>
                 </button>
               )
@@ -1472,7 +1509,9 @@ function FreeformSimulator({
                 </div>
               )}
 
-              <p className="text-xs text-slate-600">{result.reason}</p>
+              <p className="text-xs text-slate-600">
+                {getResultReason(result)}
+              </p>
 
               {result.onChain && result.txHash && (
                 <div className="mt-3 pt-3 border-t border-emerald-200">
