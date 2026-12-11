@@ -1,5 +1,6 @@
 import * as dotenv from 'dotenv';
 dotenv.config({ path: '../../.env' });
+import { randomUUID } from 'node:crypto';
 
 import express from 'express';
 import cors from 'cors';
@@ -94,23 +95,32 @@ interface AgentRuntime {
   walletAddress: string;
 }
 
+interface PendingSimulatedPayment {
+  agentId: string;
+  amount: bigint;
+  recipient: string;
+  purpose: string;
+  requestedDecision: PolicyDecision;
+}
+
 const agents = new Map<string, AgentRuntime>();
+const pendingSimulatedPayments = new Map<string, PendingSimulatedPayment>();
 
 function createAgents(): void {
   const profiles = [
     {
       id: 'agent-conservative',
-      maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 10, cooldownMs: 60_000,
+      maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 8, cooldownMs: 60_000,
       anomaly: { maxTxPerHour: 5, maxRecipientsPerHour: 3, largeTransactionPct: 40 },
     },
     {
       id: 'agent-moderate',
-      maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 50, cooldownMs: 30_000,
+      maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 40, cooldownMs: 30_000,
       anomaly: { maxTxPerHour: 10, maxRecipientsPerHour: 5, largeTransactionPct: 50 },
     },
     {
       id: 'agent-aggressive',
-      maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 200, cooldownMs: 10_000,
+      maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 150, cooldownMs: 10_000,
       anomaly: { maxTxPerHour: 20, maxRecipientsPerHour: 10, largeTransactionPct: 60 },
     },
   ];
@@ -587,19 +597,19 @@ app.post('/api/policy', (req, res) => {
     if (typeof updates.maxPerTx !== 'number' || !Number.isFinite(updates.maxPerTx) || updates.maxPerTx <= 0 || updates.maxPerTx > 1_000_000) {
       res.status(400).json({ error: 'maxPerTx must be a positive number up to 1,000,000 USDT' }); return;
     }
-    policyUpdates.maxPerTx = usdtUnits(Math.round(updates.maxPerTx * 100) / 100);
+    policyUpdates.maxPerTx = usdtUnits(updates.maxPerTx);
   }
   if (updates.dailyLimit !== undefined) {
     if (typeof updates.dailyLimit !== 'number' || !Number.isFinite(updates.dailyLimit) || updates.dailyLimit <= 0 || updates.dailyLimit > 10_000_000) {
       res.status(400).json({ error: 'dailyLimit must be a positive number up to 10,000,000 USDT' }); return;
     }
-    policyUpdates.dailyLimit = usdtUnits(Math.round(updates.dailyLimit * 100) / 100);
+    policyUpdates.dailyLimit = usdtUnits(updates.dailyLimit);
   }
   if (updates.requireApprovalAbove !== undefined) {
     if (typeof updates.requireApprovalAbove !== 'number' || !Number.isFinite(updates.requireApprovalAbove) || updates.requireApprovalAbove < 0 || updates.requireApprovalAbove > 1_000_000) {
       res.status(400).json({ error: 'requireApprovalAbove must be between 0 and 1,000,000 USDT' }); return;
     }
-    policyUpdates.requireApprovalAbove = usdtUnits(Math.round(updates.requireApprovalAbove * 100) / 100);
+    policyUpdates.requireApprovalAbove = usdtUnits(updates.requireApprovalAbove);
   }
   if (updates.cooldownMs !== undefined) {
     if (typeof updates.cooldownMs !== 'number' || !Number.isFinite(updates.cooldownMs) || updates.cooldownMs < 0 || updates.cooldownMs > 86_400_000) {
@@ -680,6 +690,25 @@ app.post('/api/simulate', async (req, res) => {
   const decision = agent.engine.evaluate(recipient, value, USDT_ADDRESS, NETWORK_SLUG);
   const simulationDecision: PolicyDecision = { ...decision, simulation: true, requestPurpose };
 
+  if (simulationDecision.ruleTriggered === 'requireApproval') {
+    const approvalRequestId = randomUUID();
+    const pendingDecision: PolicyDecision = {
+      ...simulationDecision,
+      approvalStatus: 'pending',
+      approvalRequestId,
+    };
+    pendingSimulatedPayments.set(approvalRequestId, {
+      agentId,
+      amount: value,
+      recipient,
+      purpose: requestPurpose,
+      requestedDecision: pendingDecision,
+    });
+    res.set('Content-Type', 'application/json');
+    res.send(JSON.stringify(pendingDecision, bigintReplacer));
+    return;
+  }
+
   // On-chain double-check if live
   let onChainApproved: boolean | null = null;
   if (eip7702 && agent.walletAddress && decision.approved) {
@@ -701,6 +730,57 @@ app.post('/api/simulate', async (req, res) => {
 
   res.set('Content-Type', 'application/json');
   res.send(JSON.stringify({ ...simulationDecision, onChainApproved }, bigintReplacer));
+});
+
+app.post('/api/simulated-payments/:requestId/approve', (req, res) => {
+  const pending = pendingSimulatedPayments.get(req.params.requestId);
+  if (!pending) { res.status(404).json({ error: 'Pending payment request not found' }); return; }
+  const agent = agents.get(pending.agentId);
+  if (!agent) { res.status(404).json({ error: 'Agent not found' }); return; }
+  if (agent.frozen) {
+    res.status(409).json({ error: 'Agent is frozen; this payment cannot be approved' }); return;
+  }
+
+  const decision = agent.engine.evaluate(
+    pending.recipient,
+    pending.amount,
+    USDT_ADDRESS,
+    NETWORK_SLUG,
+    { humanApprovalGranted: true },
+  );
+  if (!decision.approved) {
+    res.status(409).json({ error: decision.reason, ruleTriggered: decision.ruleTriggered }); return;
+  }
+
+  const approvedDecision: PolicyDecision = {
+    ...decision,
+    approved: true,
+    simulation: true,
+    requestPurpose: pending.purpose,
+    approvalStatus: 'approved',
+    approvalRequestId: req.params.requestId,
+    reason: 'Human approved; all other policy checks passed',
+  };
+  agent.engine.recordTransaction(pending.amount, pending.recipient);
+  agent.logger.log(approvedDecision);
+  pendingSimulatedPayments.delete(req.params.requestId);
+  res.send(JSON.stringify(approvedDecision, bigintReplacer));
+});
+
+app.post('/api/simulated-payments/:requestId/reject', (req, res) => {
+  const pending = pendingSimulatedPayments.get(req.params.requestId);
+  if (!pending) { res.status(404).json({ error: 'Pending payment request not found' }); return; }
+  const rejectedDecision: PolicyDecision = {
+    ...pending.requestedDecision,
+    approved: false,
+    approvalStatus: 'rejected',
+    ruleTriggered: 'humanRejected',
+    reason: 'Human reviewer rejected this simulated payment request',
+  };
+  const agent = agents.get(pending.agentId);
+  agent?.logger.log(rejectedDecision);
+  pendingSimulatedPayments.delete(req.params.requestId);
+  res.send(JSON.stringify(rejectedDecision, bigintReplacer));
 });
 
 // -- GET /api/wallet-info ----------------------------------------------------

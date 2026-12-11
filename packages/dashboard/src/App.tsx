@@ -35,7 +35,7 @@ function AuthenticatedDashboard({ user, onLogout, loggingOut }: DashboardProps) 
   const {
     agents, stats, auditLog, loading, error, lastUpdate,
     walletInfo, contractInfo, apiMode, pollingPaused, retryingInMs,
-    simulateTransaction, updatePolicy,
+    simulateTransaction, resolveSimulatedPayment, updatePolicy,
     freezeAgent, unfreezeAgent, retryNow,
   } = useWarden(null, true)
 
@@ -82,6 +82,7 @@ function AuthenticatedDashboard({ user, onLogout, loggingOut }: DashboardProps) 
         {activeTab === 'Wallet Security' && (
           <SimulatorTab
             onSimulate={simulateTransaction}
+            onResolveApproval={resolveSimulatedPayment}
             auditLog={auditLog}
             agents={agents}
             loading={loading}

@@ -28,6 +28,8 @@ interface PolicyDecision {
   approved: boolean
   reason: string
   requestPurpose?: string
+  approvalStatus?: 'pending' | 'approved' | 'rejected'
+  approvalRequestId?: string
   ruleTriggered: string | null
   riskScore?: number
   timestamp: number
@@ -283,10 +285,23 @@ export function useWarden(selectedAgent: string | null, enabled = true) {
     return decision as PolicyDecision
   }
 
+  const resolveSimulatedPayment = async (
+    requestId: string,
+    action: 'approve' | 'reject',
+  ): Promise<PolicyDecision> => {
+    const res = await apiFetch(`/api/simulated-payments/${encodeURIComponent(requestId)}/${action}`, {
+      method: 'POST',
+    })
+    const decision = await res.json() as Partial<PolicyDecision> & { error?: string }
+    if (!res.ok) throw new Error(decision.error || `Approval request failed with HTTP ${res.status}`)
+    await fetchData()
+    return decision as PolicyDecision
+  }
+
   return {
     agents, agentIds, stats, auditLog, loading, error, lastUpdate,
     walletInfo, contractInfo, apiMode, pollingPaused, retryingInMs,
-    freezeAgent, unfreezeAgent, revokeSessionKey, updatePolicy, simulateTransaction,
+    freezeAgent, unfreezeAgent, revokeSessionKey, updatePolicy, simulateTransaction, resolveSimulatedPayment,
     fetchWalletInfo, fetchContractInfo, retryNow,
     refresh: fetchData,
     isLive: apiMode?.mode === 'live',

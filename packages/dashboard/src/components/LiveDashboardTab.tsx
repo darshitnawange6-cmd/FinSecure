@@ -52,9 +52,9 @@ interface Props {
 }
 
 const AGENT_PROFILES = [
-  { id: 'agent-conservative', name: 'Conservative', maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 10, cooldown: 60 },
-  { id: 'agent-moderate', name: 'Moderate', maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 50, cooldown: 30 },
-  { id: 'agent-aggressive', name: 'Aggressive', maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 200, cooldown: 10 },
+  { id: 'agent-conservative', name: 'Conservative', maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 8, cooldown: 60 },
+  { id: 'agent-moderate', name: 'Moderate', maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 40, cooldown: 30 },
+  { id: 'agent-aggressive', name: 'Aggressive', maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 150, cooldown: 10 },
 ] as const
 
 const DEFAULT_RECIPIENT = '0x742d35cc6634c0532925a3b844bc9e7595f2bd18'
@@ -396,7 +396,7 @@ export function LiveDashboardTab({
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs text-slate-500">Daily Spending</span>
                   <span className="text-xs font-mono text-slate-700 text-right">
-                    {formatApproxInr(spent)} / {formatApproxInr(limits.dailyLimit, { decimals: false })}
+                    {formatApproxInr(spent)} / {formatApproxInr(limits.dailyLimit)}
                   </span>
                 </div>
                 <p className="text-[10px] font-mono text-slate-400 text-right mb-1">
@@ -436,7 +436,7 @@ export function LiveDashboardTab({
               {/* Policy Summary */}
               <div className="bg-slate-50 rounded-lg p-2.5 mb-4 space-y-1">
                 <p className="text-xs text-slate-600 font-mono">
-                  Per transfer {formatApproxInr(limits.maxPerTx, { decimals: false })} | Daily {formatApproxInr(limits.dailyLimit, { decimals: false })} | Approval above {formatApproxInr(limits.requireApprovalAbove, { decimals: false })}
+                  Per transfer {formatApproxInr(limits.maxPerTx)} | Daily {formatApproxInr(limits.dailyLimit)} | Approval above {formatApproxInr(limits.requireApprovalAbove)}
                 </p>
                 <p className="text-[10px] text-slate-400 font-mono">
                   {limits.cooldownSec}s cooldown · Blocked recipients: {limits.blockedRecipients.length}

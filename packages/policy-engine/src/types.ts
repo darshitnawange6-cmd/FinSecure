@@ -88,6 +88,8 @@ export interface PolicyDecision {
   approved: boolean;
   simulation?: boolean;
   requestPurpose?: string;
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  approvalRequestId?: string;
   reason: string;
   ruleTriggered: string | null;
   timestamp: number;

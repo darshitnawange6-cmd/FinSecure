@@ -15,6 +15,8 @@ interface PolicyDecision {
   approved: boolean
   reason: string
   requestPurpose?: string
+  approvalStatus?: 'pending' | 'approved' | 'rejected'
+  approvalRequestId?: string
   ruleTriggered: string | null
   riskScore?: number
   timestamp: number
@@ -402,13 +404,13 @@ function getFailStepIndex(rule: string | null): number {
 function getAgentConfig(agentId: string) {
   switch (agentId) {
     case 'agent-conservative':
-      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 10 }
+      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 8 }
     case 'agent-moderate':
-      return { maxPerTx: 50, dailyLimit: 200, cooldown: 30, approvalThreshold: 50 }
+      return { maxPerTx: 50, dailyLimit: 200, cooldown: 30, approvalThreshold: 40 }
     case 'agent-aggressive':
-      return { maxPerTx: 200, dailyLimit: 1000, cooldown: 10, approvalThreshold: 200 }
+      return { maxPerTx: 200, dailyLimit: 1000, cooldown: 10, approvalThreshold: 150 }
     default:
-      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 10 }
+      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 8 }
   }
 }
 
@@ -1225,7 +1227,7 @@ const FREEFORM_AGENTS = [
     maxPerTx: 10,
     dailyLimit: 50,
     cooldown: 60,
-    requireApprovalAbove: 10,
+    requireApprovalAbove: 8,
   },
   {
     id: 'agent-moderate',
@@ -1237,7 +1239,7 @@ const FREEFORM_AGENTS = [
     maxPerTx: 50,
     dailyLimit: 200,
     cooldown: 30,
-    requireApprovalAbove: 50,
+    requireApprovalAbove: 40,
   },
   {
     id: 'agent-aggressive',
@@ -1249,7 +1251,7 @@ const FREEFORM_AGENTS = [
     maxPerTx: 200,
     dailyLimit: 1000,
     cooldown: 10,
-    requireApprovalAbove: 200,
+    requireApprovalAbove: 150,
   },
 ] as const
 
@@ -1275,9 +1277,11 @@ interface FreeformAgent {
 
 function FreeformSimulator({
   onSimulate,
+  onResolveApproval,
   agents,
 }: {
   onSimulate: (agentId: string, amount: number, recipient: string, purpose?: string) => Promise<PolicyDecision>
+  onResolveApproval: (requestId: string, action: 'approve' | 'reject') => Promise<PolicyDecision>
   agents: AgentInfo[]
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -1322,6 +1326,8 @@ function FreeformSimulator({
         return 'Anomaly detection flagged this transfer.'
       case 'frozen':
         return 'This agent is frozen, so transfers are blocked.'
+      case 'humanRejected':
+        return 'A human reviewer rejected this payment request.'
       default:
         return `This transfer was blocked by the ${decision.ruleTriggered || 'configured policy'} rule.`
     }
@@ -1360,6 +1366,19 @@ function FreeformSimulator({
     setRecipient(demoRecipient)
     setPurpose(requestPurpose)
     void submitPayment(agent, amountRupees, demoRecipient, requestPurpose)
+  }
+
+  const resolveApproval = async (action: 'approve' | 'reject') => {
+    if (!result?.approvalRequestId) return
+    setLoading(true)
+    setError(null)
+    try {
+      setResult(await onResolveApproval(result.approvalRequestId, action))
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to resolve approval')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -1401,10 +1420,10 @@ function FreeformSimulator({
                     <span className="text-sm font-semibold text-slate-800">{agent.label}</span>
                   </div>
                   <p className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    Per transfer {formatInrAmount(maxPerTx * APPROX_USD_TO_INR_RATE, { decimals: false })} · Daily {formatInrAmount(dailyLimit * APPROX_USD_TO_INR_RATE, { decimals: false })}
+                    Per transfer {formatInrAmount(maxPerTx * APPROX_USD_TO_INR_RATE, { decimals: true })} · Daily {formatInrAmount(dailyLimit * APPROX_USD_TO_INR_RATE, { decimals: true })}
                   </p>
                   <p className="text-[10px] text-slate-400 font-mono">
-                    Approval required above {formatInrAmount(approvalThreshold * APPROX_USD_TO_INR_RATE, { decimals: false })}
+                    Approval required above {formatInrAmount(approvalThreshold * APPROX_USD_TO_INR_RATE, { decimals: true })}
                   </p>
                 </button>
               )
@@ -1499,7 +1518,7 @@ function FreeformSimulator({
           <p className="text-[11px] text-slate-400">Policy limits are shown in rupees using the configured approximate conversion rate of ₹{APPROX_USD_TO_INR_RATE.toFixed(2)} per unit.</p>
           <p className="text-[11px] text-slate-400">Demo only: approved requests are recorded against the agent cap; no funds are sent.</p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
               type="button"
               disabled={loading}
@@ -1518,6 +1537,15 @@ function FreeformSimulator({
               Run blocked example · ₹1,000
               <span className="block text-[10px] font-normal mt-0.5">Conservative agent · above default ₹850 cap</span>
             </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => runDemoScenario('agent-aggressive', 14000, 'High-value demo request for human approval')}
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+            >
+              Run approval example · ₹14,000
+              <span className="block text-[10px] font-normal mt-0.5">Aggressive agent · human review required</span>
+            </button>
           </div>
 
           {error && (
@@ -1531,13 +1559,27 @@ function FreeformSimulator({
           {/* Result */}
           {result && (
             <div className={`rounded-lg p-4 border animate-fade-in-up ${
-              result.approved ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'
+              result.approvalStatus === 'pending'
+                ? 'bg-amber-50 border-amber-200'
+                : result.approved ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'
             }`}>
               <div className="flex items-center gap-2 mb-2">
-                {result.approved ? (
+                {result.approvalStatus === 'pending' ? (
+                  <>
+                    <Activity className="w-5 h-5 text-amber-600" />
+                    <span className="text-sm font-bold text-amber-800 font-mono">AWAITING HUMAN APPROVAL</span>
+                  </>
+                ) : result.approvalStatus === 'rejected' ? (
+                  <>
+                    <XCircle className="w-5 h-5 text-red-600" />
+                    <span className="text-sm font-bold text-red-700 font-mono">REJECTED BY HUMAN</span>
+                  </>
+                ) : result.approved ? (
                   <>
                     <CheckCircle className="w-5 h-5 text-emerald-600" />
-                    <span className="text-sm font-bold text-emerald-700 font-mono">SIMULATED PAYMENT APPROVED</span>
+                    <span className="text-sm font-bold text-emerald-700 font-mono">
+                      {result.approvalStatus === 'approved' ? 'HUMAN APPROVED' : 'SIMULATED PAYMENT APPROVED'}
+                    </span>
                   </>
                 ) : (
                   <>
@@ -1559,6 +1601,31 @@ function FreeformSimulator({
 
               {result.requestPurpose && (
                 <p className="text-xs text-slate-600 mb-1">Purpose: {result.requestPurpose}</p>
+              )}
+
+              {result.approvalStatus === 'pending' && result.approvalRequestId && (
+                <div className="flex gap-2 mt-3">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void resolveApproval('approve')}
+                    className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {loading ? 'Saving...' : 'Approve simulated payment'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void resolveApproval('reject')}
+                    className="flex-1 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Reject request
+                  </button>
+                </div>
+              )}
+
+              {result.approvalStatus === 'approved' && (
+                <p className="mt-2 text-xs font-medium text-emerald-800">Approved request was recorded against the agent cap. No funds were sent.</p>
               )}
 
               {!result.approved && result.ruleTriggered && (
@@ -1603,12 +1670,13 @@ function FreeformSimulator({
 
 interface Props {
   onSimulate: (agentId: string, amount: number, recipient: string) => Promise<PolicyDecision>
+  onResolveApproval: (requestId: string, action: 'approve' | 'reject') => Promise<PolicyDecision>
   auditLog: AuditEntry[]
   agents: AgentInfo[]
   loading?: boolean
 }
 
-export function SimulatorTab({ onSimulate, auditLog: _auditLog, agents, loading = false }: Props) {
+export function SimulatorTab({ onSimulate, onResolveApproval, auditLog: _auditLog, agents, loading = false }: Props) {
   const [results, setResults] = useState<Map<number, PolicyDecision>>(new Map())
   const [errors, setErrors] = useState<Map<number, string>>(new Map())
   const [freezeResults, setFreezeResults] = useState<Map<number, FreezeResult>>(new Map())
@@ -1694,7 +1762,7 @@ export function SimulatorTab({ onSimulate, auditLog: _auditLog, agents, loading 
       </div>
 
       {/* Free-form Simulator */}
-      <FreeformSimulator onSimulate={onSimulate} agents={agents} />
+      <FreeformSimulator onSimulate={onSimulate} onResolveApproval={onResolveApproval} agents={agents} />
     </div>
   )
 }

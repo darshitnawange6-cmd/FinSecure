@@ -27,7 +27,13 @@ export class PolicyEngine {
     };
   }
 
-  evaluate(to: string, value: bigint, token?: string, chain?: string): PolicyDecision {
+  evaluate(
+    to: string,
+    value: bigint,
+    token?: string,
+    chain?: string,
+    options: { humanApprovalGranted?: boolean } = {},
+  ): PolicyDecision {
     const base = {
       timestamp: Date.now(),
       agentId: this.policy.agentId,
@@ -201,7 +207,7 @@ export class PolicyEngine {
     if (this.policy.tieredAuthorization) {
       const tier = this.resolveTier(value);
       if (tier) {
-        if (tier.action === 'require_approval') {
+        if (tier.action === 'require_approval' && !options.humanApprovalGranted) {
           return {
             ...base, approved: false,
             reason: `Amount ${value} requires human approval (tier: ${tier.action})`,
@@ -219,7 +225,7 @@ export class PolicyEngine {
     }
 
     // Rule 19: Require approval above (legacy fallback)
-    if (value > this.policy.requireApprovalAbove) {
+    if (value > this.policy.requireApprovalAbove && !options.humanApprovalGranted) {
       return {
         ...base, approved: false,
         reason: `Amount ${value} exceeds approval threshold of ${this.policy.requireApprovalAbove}. Human approval required.`,

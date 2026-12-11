@@ -13,7 +13,7 @@ export function conservativePolicy(agentId: string): AgentPolicy {
     dailyLimit: 50_000000n,      // 50 USDT
     weeklyLimit: 200_000000n,    // 200 USDT
     monthlyLimit: 500_000000n,   // 500 USDT
-    requireApprovalAbove: 10_000000n,
+    requireApprovalAbove: 8_000000n,
     allowedTokens: [],
     blockedTokens: [],
     allowedRecipients: [],
@@ -45,7 +45,7 @@ export function moderatePolicy(agentId: string): AgentPolicy {
     dailyLimit: 500_000000n,     // 500 USDT
     weeklyLimit: 2000_000000n,   // 2,000 USDT
     monthlyLimit: 5000_000000n,  // 5,000 USDT
-    requireApprovalAbove: 100_000000n,
+    requireApprovalAbove: 80_000000n,
     allowedTokens: [],
     blockedTokens: [],
     allowedRecipients: [],
@@ -73,7 +73,7 @@ export function aggressivePolicy(agentId: string): AgentPolicy {
     maxPerTx: 500_000000n,      // 500 USDT
     dailyLimit: 5000_000000n,    // 5,000 USDT
     weeklyLimit: 20000_000000n,  // 20,000 USDT
-    requireApprovalAbove: 500_000000n,
+    requireApprovalAbove: 400_000000n,
     allowedTokens: [],
     blockedTokens: [],
     allowedRecipients: [],
