@@ -51,9 +51,9 @@ interface Props {
 }
 
 const AGENT_PROFILES = [
-  { id: 'agent-conservative', name: 'Conservative', maxPerTx: 10, dailyLimit: 50, cooldown: 60 },
-  { id: 'agent-moderate', name: 'Moderate', maxPerTx: 50, dailyLimit: 200, cooldown: 30 },
-  { id: 'agent-aggressive', name: 'Aggressive', maxPerTx: 200, dailyLimit: 1000, cooldown: 10 },
+  { id: 'agent-conservative', name: 'Conservative', maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 10, cooldown: 60 },
+  { id: 'agent-moderate', name: 'Moderate', maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 50, cooldown: 30 },
+  { id: 'agent-aggressive', name: 'Aggressive', maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 200, cooldown: 10 },
 ] as const
 
 const DEFAULT_RECIPIENT = '0x742d35cc6634c0532925a3b844bc9e7595f2bd18'
@@ -90,6 +90,7 @@ export function LiveDashboardTab({
   const [editingAgentId, setEditingAgentId] = useState<string | null>(null)
   const [maxPerTxDraft, setMaxPerTxDraft] = useState('')
   const [dailyLimitDraft, setDailyLimitDraft] = useState('')
+  const [requireApprovalDraft, setRequireApprovalDraft] = useState('')
   const [cooldownDraft, setCooldownDraft] = useState('')
   const [blockedRecipientsDraft, setBlockedRecipientsDraft] = useState('')
   const [policyNotice, setPolicyNotice] = useState<string | null>(null)
@@ -105,7 +106,7 @@ export function LiveDashboardTab({
     const live = agents.find(a => a.id === profile.id)?.policy
     const parseUnits = (val: unknown, fallback: number) => {
       const n = Number(val)
-      return Number.isFinite(n) && n > 0 ? n / USDT_DIVISOR : fallback
+      return Number.isFinite(n) && n >= 0 ? n / USDT_DIVISOR : fallback
     }
     const cooldownMs = Number(live?.cooldownMs)
     const blockedRecipients = Array.isArray(live?.blockedRecipients)
@@ -114,6 +115,7 @@ export function LiveDashboardTab({
     return {
       maxPerTx: parseUnits(live?.maxPerTx, profile.maxPerTx),
       dailyLimit: parseUnits(live?.dailyLimit, profile.dailyLimit),
+      requireApprovalAbove: parseUnits(live?.requireApprovalAbove, profile.requireApprovalAbove),
       cooldownSec: Number.isFinite(cooldownMs) && cooldownMs >= 0 ? Math.round(cooldownMs / 1000) : profile.cooldown,
       blockedRecipients,
     }
@@ -122,8 +124,9 @@ export function LiveDashboardTab({
   const openPolicyEditor = (profile: (typeof AGENT_PROFILES)[number]) => {
     const limits = getAgentPolicyLimits(profile)
     setEditingAgentId(prev => (prev === profile.id ? null : profile.id))
-    setMaxPerTxDraft(String(limits.maxPerTx))
-    setDailyLimitDraft(String(limits.dailyLimit))
+    setMaxPerTxDraft(String(limits.maxPerTx * APPROX_USD_TO_INR_RATE))
+    setDailyLimitDraft(String(limits.dailyLimit * APPROX_USD_TO_INR_RATE))
+    setRequireApprovalDraft(String(limits.requireApprovalAbove * APPROX_USD_TO_INR_RATE))
     setCooldownDraft(String(limits.cooldownSec))
     setBlockedRecipientsDraft(limits.blockedRecipients.join(', '))
     setPolicyError(null)
@@ -132,11 +135,12 @@ export function LiveDashboardTab({
 
   const handleSaveAgentPolicy = async (agentId: string) => {
     if (!onUpdatePolicy) return
-    const maxPerTx = Number(maxPerTxDraft)
-    const dailyLimit = Number(dailyLimitDraft)
+    const maxPerTxRupees = Number(maxPerTxDraft)
+    const dailyLimitRupees = Number(dailyLimitDraft)
+    const requireApprovalRupees = Number(requireApprovalDraft)
     const cooldownSec = Number(cooldownDraft)
-    if (!Number.isFinite(maxPerTx) || maxPerTx <= 0 || !Number.isFinite(dailyLimit) || dailyLimit <= 0) {
-      setPolicyError('Max per-tx and daily limit must be positive USDT numbers.')
+    if (!Number.isFinite(maxPerTxRupees) || maxPerTxRupees <= 0 || !Number.isFinite(dailyLimitRupees) || dailyLimitRupees <= 0 || !Number.isFinite(requireApprovalRupees) || requireApprovalRupees < 0) {
+      setPolicyError('Transfer and daily limits must be positive rupee amounts. Approval threshold must be zero or more.')
       return
     }
     if (!Number.isFinite(cooldownSec) || cooldownSec < 0) {
@@ -153,8 +157,9 @@ export function LiveDashboardTab({
     setPolicyNotice(null)
     try {
       const ok = await onUpdatePolicy(agentId, {
-        maxPerTx,
-        dailyLimit,
+        maxPerTx: maxPerTxRupees / APPROX_USD_TO_INR_RATE,
+        dailyLimit: dailyLimitRupees / APPROX_USD_TO_INR_RATE,
+        requireApprovalAbove: requireApprovalRupees / APPROX_USD_TO_INR_RATE,
         cooldownMs: Math.round(cooldownSec * 1000),
         blockedRecipients,
       })
@@ -394,7 +399,7 @@ export function LiveDashboardTab({
                   </span>
                 </div>
                 <p className="text-[10px] font-mono text-slate-400 text-right mb-1">
-                  {spent.toFixed(1)} / {limits.dailyLimit} USDT on-chain
+                  Tracked usage in rupees · approximate conversion
                 </p>
                 <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
                   <div
@@ -430,35 +435,46 @@ export function LiveDashboardTab({
               {/* Policy Summary */}
               <div className="bg-slate-50 rounded-lg p-2.5 mb-4 space-y-1">
                 <p className="text-xs text-slate-600 font-mono">
-                  {formatApproxInr(limits.maxPerTx, { decimals: false })}/tx | {formatApproxInr(limits.dailyLimit, { decimals: false })}/day | {limits.cooldownSec}s cooldown
+                  Per transfer {formatApproxInr(limits.maxPerTx, { decimals: false })} | Daily {formatApproxInr(limits.dailyLimit, { decimals: false })} | Approval above {formatApproxInr(limits.requireApprovalAbove, { decimals: false })}
                 </p>
                 <p className="text-[10px] text-slate-400 font-mono">
-                  On-chain caps: {limits.maxPerTx} USDT/tx · {limits.dailyLimit} USDT/day · Blocked: {limits.blockedRecipients.length}
+                  {limits.cooldownSec}s cooldown · Blocked recipients: {limits.blockedRecipients.length}
                 </p>
               </div>
 
               {isEditing && (
                 <div className="mb-4 p-3 rounded-lg border border-orange-200 bg-orange-50/40 space-y-2">
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
-                      <label className="block text-[10px] text-slate-600 mb-0.5">Max/Tx (USDT)</label>
+                      <label className="block text-[10px] text-slate-600 mb-0.5">Max/transfer (₹)</label>
                       <input
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0.01"
+                        step="0.01"
                         value={maxPerTxDraft}
                         onChange={(e) => setMaxPerTxDraft(e.target.value)}
                         className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-600 mb-0.5">Daily (USDT)</label>
+                      <label className="block text-[10px] text-slate-600 mb-0.5">Daily cap (₹)</label>
                       <input
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0.01"
+                        step="0.01"
                         value={dailyLimitDraft}
                         onChange={(e) => setDailyLimitDraft(e.target.value)}
+                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-600 mb-0.5">Approval above (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={requireApprovalDraft}
+                        onChange={(e) => setRequireApprovalDraft(e.target.value)}
                         className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
                       />
                     </div>
