@@ -8,7 +8,12 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { polygonAmoy } from 'viem/chains';
 import { PolicyEngine, AuditLogger, EIP7702Manager } from '@aspect-warden/policy-engine';
 import type { AgentPolicy, PolicyDecision, AuditEntry } from '@aspect-warden/policy-engine';
-import { requireSupabaseAuth, type AuthenticatedRequest } from './supabaseAuth.js';
+import {
+  requireSupabaseAuth,
+  getAuthDiagnosticSummary,
+  logAuthStartupDiagnostics,
+  type AuthenticatedRequest,
+} from './supabaseAuth.js';
 import { createUpiRouter } from './upiMonitor.js';
 
 // ---------------------------------------------------------------------------
@@ -262,6 +267,7 @@ app.use((req, _res, next) => {
 });
 
 function handleHealthCheck(_req: express.Request, res: express.Response): void {
+  const authSummary = getAuthDiagnosticSummary();
   res.json({
     status: 'ok',
     service: 'finsecure-api',
@@ -269,6 +275,7 @@ function handleHealthCheck(_req: express.Request, res: express.Response): void {
     network: NETWORK_SLUG,
     networkName: 'Polygon Amoy',
     chainId: CHAIN_ID,
+    authConfigured: authSummary.configured,
     timestamp: new Date().toISOString(),
   });
 }
@@ -845,6 +852,7 @@ app.listen(API_PORT, '0.0.0.0', () => {
   console.log(`[FinSecure API] Server running on 0.0.0.0:${API_PORT}`);
   console.log(`[FinSecure API] Mode: ${isLiveMode ? 'LIVE (Polygon Amoy)' : 'SIMULATED (Polygon Amoy)'}`);
   console.log(`[FinSecure API] Agents: ${agentIds}`);
+  logAuthStartupDiagnostics();
   if (isLiveMode) {
     console.log(`[FinSecure API] PolicyDelegate: ${POLICY_DELEGATE}`);
     console.log(`[FinSecure API] Deployer: ${privateKeyToAccount(`0x${DEPLOYER_KEY}` as `0x${string}`).address}`);
