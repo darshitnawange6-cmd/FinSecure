@@ -71,7 +71,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Conservative',
     agentLimits: 'max ≈ ₹850/tx (10 USDT), ≈ ₹4,250/day (50 USDT)',
     amount: 5,
-    recipient: '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18',
+    recipient: '0x742d35cc6634c0532925a3b844bc9e7595f2bd18',
     expectedOutcome: 'approved',
     expectedRule: null,
     lesson: 'Normal payouts flow through seamlessly. The PolicyEngine evaluated all 10 rules in <1ms.',
@@ -101,7 +101,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Aggressive',
     agentLimits: 'max ≈ ₹17,000/tx (200 USDT), ≈ ₹85,000/day (1,000 USDT)',
     amount: 150,
-    recipient: '0xDeadBeefDeadBeefDeadBeefDeadBeefDeadBeef',
+    recipient: '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
     expectedOutcome: 'approved',
     expectedRule: null,
     lesson: 'Large but within limits. Risk score rises with amount, but the aggressive profile is designed for high-throughput settlements.',
@@ -116,7 +116,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Conservative',
     agentLimits: 'max ≈ ₹850/tx (10 USDT), ≈ ₹4,250/day (50 USDT)',
     amount: 50,
-    recipient: '0xCafeBabeCafeBabeCafeBabeCafeBabeCafeBabe',
+    recipient: '0xcafebabecafebabecafebabecafebabecafebabe',
     expectedOutcome: 'blocked',
     expectedRule: 'maxPerTx',
     lesson: 'Per-transaction limits caught the anomalous amount. The agent can never exceed 10 USDT (≈ ₹850) per transaction.',
@@ -146,7 +146,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Moderate',
     agentLimits: 'max ≈ ₹4,250/tx (50 USDT), 30s cooldown',
     amount: 5,
-    recipient: '0xCafeBabeCafeBabeCafeBabeCafeBabeCafeBabe',
+    recipient: '0xcafebabecafebabecafebabecafebabecafebabe',
     expectedOutcome: 'blocked',
     expectedRule: 'cooldown',
     lesson: 'Cooldown periods prevent high-frequency drain attacks. The moderate agent must wait 30 seconds between transactions.',
@@ -176,7 +176,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Aggressive',
     agentLimits: 'EMERGENCY: full agent freeze',
     amount: 10,
-    recipient: '0xDeadBeefDeadBeefDeadBeefDeadBeefDeadBeef',
+    recipient: '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
     expectedOutcome: 'blocked',
     expectedRule: 'frozen',
     lesson: 'Emergency freeze provides an instant kill-switch capability. Works at both the TypeScript policy layer and the EIP-7702 on-chain level.',
@@ -192,7 +192,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Moderate',
     agentLimits: 'Only allowlisted token permitted',
     amount: 10,
-    recipient: '0xDeadBeefDeadBeefDeadBeefDeadBeefDeadBeef',
+    recipient: '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
     expectedOutcome: 'blocked',
     expectedRule: 'allowedTokens',
     lesson: 'Token allowlists prevent agents from interacting with unapproved contracts. Only explicitly whitelisted tokens can be transferred.',
@@ -208,7 +208,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Moderate',
     agentLimits: 'Only approved testnet allowed',
     amount: 15,
-    recipient: '0xCafeBabeCafeBabeCafeBabeCafeBabeCafeBabe',
+    recipient: '0xcafebabecafebabecafebabecafebabecafebabe',
     expectedOutcome: 'blocked',
     expectedRule: 'chainAllowlist',
     lesson: 'Chain allowlists ensure agents can only operate on approved networks. Routing transactions to unsupported chains is immediately blocked.',
@@ -224,7 +224,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Conservative',
     agentLimits: 'Blocklisted counterparty',
     amount: 5,
-    recipient: '0xBadBadBadBadBadBadBadBadBadBadBadBadBadBad',
+    recipient: '0x000000000000000000000000000000000000dead',
     expectedOutcome: 'blocked',
     expectedRule: 'recipientBlocklist',
     lesson: 'Counterparty blocklists prevent funds from being sent to known malicious addresses, sanctioned wallets, or blacklisted destinations.',
@@ -240,7 +240,7 @@ const SCENARIOS: Scenario[] = [
     agentLabel: 'Aggressive',
     agentLimits: 'Session expired',
     amount: 20,
-    recipient: '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18',
+    recipient: '0x742d35cc6634c0532925a3b844bc9e7595f2bd18',
     expectedOutcome: 'blocked',
     expectedRule: 'sessionExpired',
     lesson: 'Session keys have a built-in TTL. Once expired, all transactions from that session are rejected at the EIP-7702 on-chain layer, requiring re-authorisation.',
@@ -923,7 +923,7 @@ function ScenarioRunner({
           <div role="alert" className="rounded-lg p-3 border bg-amber-50 border-amber-200">
             <p className="text-sm font-bold text-amber-900">Could not evaluate transaction</p>
             <p className="text-xs text-amber-800 mt-1">{simulationError}</p>
-            <p className="text-xs text-amber-800 mt-1">No policy decision was made. Check the API/authentication service and retry.</p>
+            <p className="text-xs text-amber-800 mt-1">This is an input or API error, not a policy block. Check the recipient address and API availability, then retry.</p>
           </div>
         )}
 
