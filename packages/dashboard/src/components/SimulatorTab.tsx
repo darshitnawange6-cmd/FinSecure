@@ -156,16 +156,16 @@ const SCENARIOS: Scenario[] = [
     id: 7,
     act: 'advanced',
     actTitle: 'Act 3: Advanced Protection',
-    title: 'High-Value Transfer Needs Compliance Approval',
-    context: 'The treasury bot requests a 45 USDT (≈ ₹3,825) transfer that exceeds the operator approval threshold of 40 USDT (≈ ₹3,400).',
+    title: 'Transfer Exceeds the Moderate Agent Cap',
+    context: 'The treasury bot requests a 55 USDT (≈ ₹4,675) transfer, above the Moderate agent per-transfer cap of 50 USDT (≈ ₹4,250).',
     agentId: 'agent-moderate',
     agentLabel: 'Moderate',
     agentLimits: 'max ≈ ₹4,250/tx (50 USDT), approval above ≈ ₹3,400 (40 USDT)',
-    amount: 45,
+    amount: 55,
     recipient: '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B',
     expectedOutcome: 'blocked',
-    expectedRule: 'requireApproval',
-    lesson: 'Transactions above the approval threshold are paused for human operator review. The agent cannot bypass this safeguard.',
+    expectedRule: 'maxPerTx',
+    lesson: 'The per-transfer cap blocks requests above 50 USDT (≈ ₹4,250). Requests within the cap do not require a separate human approval.',
   },
   {
     id: 8,
@@ -402,9 +402,9 @@ function getAgentConfig(agentId: string) {
     case 'agent-conservative':
       return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 10 }
     case 'agent-moderate':
-      return { maxPerTx: 50, dailyLimit: 200, cooldown: 30, approvalThreshold: 40 }
+      return { maxPerTx: 50, dailyLimit: 200, cooldown: 30, approvalThreshold: 50 }
     case 'agent-aggressive':
-      return { maxPerTx: 200, dailyLimit: 1000, cooldown: 10, approvalThreshold: 150 }
+      return { maxPerTx: 200, dailyLimit: 1000, cooldown: 10, approvalThreshold: 200 }
     default:
       return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 10 }
   }
@@ -1235,7 +1235,7 @@ const FREEFORM_AGENTS = [
     maxPerTx: 50,
     dailyLimit: 200,
     cooldown: 30,
-    requireApprovalAbove: 40,
+    requireApprovalAbove: 50,
   },
   {
     id: 'agent-aggressive',
@@ -1247,7 +1247,7 @@ const FREEFORM_AGENTS = [
     maxPerTx: 200,
     dailyLimit: 1000,
     cooldown: 10,
-    requireApprovalAbove: 150,
+    requireApprovalAbove: 200,
   },
 ] as const
 

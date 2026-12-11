@@ -105,12 +105,12 @@ function createAgents(): void {
     },
     {
       id: 'agent-moderate',
-      maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 40, cooldownMs: 30_000,
+      maxPerTx: 50, dailyLimit: 200, requireApprovalAbove: 50, cooldownMs: 30_000,
       anomaly: { maxTxPerHour: 10, maxRecipientsPerHour: 5, largeTransactionPct: 50 },
     },
     {
       id: 'agent-aggressive',
-      maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 150, cooldownMs: 10_000,
+      maxPerTx: 200, dailyLimit: 1000, requireApprovalAbove: 200, cooldownMs: 10_000,
       anomaly: { maxTxPerHour: 20, maxRecipientsPerHour: 10, largeTransactionPct: 60 },
     },
   ];
