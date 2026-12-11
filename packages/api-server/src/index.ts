@@ -177,6 +177,8 @@ async function getOnChainSessionKeyState(agentAddress: string) {
 // Express app
 // ---------------------------------------------------------------------------
 
+// Keep the deployed Vercel origins trusted even when Render's CORS_ORIGIN
+// value is missing or stale. Additional trusted origins come from CORS_ORIGIN.
 const PRODUCTION_ORIGINS = [
   'https://fin-secure-i15p.vercel.app',
   'https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app',
@@ -190,6 +192,7 @@ function normalizeOrigin(origin: string): string {
 }
 
 export function parseAllowedOrigins(rawCorsOrigin: string | undefined, includeLocalDev = false): string[] {
+  // Render accepts a comma-separated list; normalize each entry before matching.
   const explicitOrigins = (rawCorsOrigin || '')
     .split(',')
     .map(normalizeOrigin)
@@ -253,6 +256,8 @@ app.use((req, _res, next) => {
   }
   next();
 });
+// CORS must run before parsing, rate limiting, authentication, and API routes so
+// browser preflights are answered without requiring an Authorization token.
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
