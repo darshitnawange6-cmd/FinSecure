@@ -687,8 +687,8 @@ app.post('/api/simulate', async (req, res) => {
     }
   }
 
-  agent.logger.log(decision);
-  if (decision.approved) agent.engine.recordTransaction(value, recipient);
+  // A simulation evaluates policy but must not consume spending limits,
+  // cooldown, or audit history used by real transfer execution.
 
   res.set('Content-Type', 'application/json');
   res.send(JSON.stringify({ ...decision, onChainApproved }, bigintReplacer));
