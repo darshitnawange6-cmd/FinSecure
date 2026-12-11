@@ -86,6 +86,7 @@ export interface RiskFactors {
 
 export interface PolicyDecision {
   approved: boolean;
+  simulation?: boolean;
   reason: string;
   ruleTriggered: string | null;
   timestamp: number;

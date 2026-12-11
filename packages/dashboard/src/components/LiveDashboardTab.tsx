@@ -21,6 +21,7 @@ function relativeTime(timestampMs: number): string {
 
 interface AuditEntry {
   approved: boolean
+  simulation?: boolean
   reason: string
   ruleTriggered: string | null
   riskScore?: number
@@ -55,7 +56,7 @@ const AGENT_PROFILES = [
   { id: 'agent-aggressive', name: 'Aggressive', maxPerTx: 200, dailyLimit: 1000, cooldown: 10 },
 ] as const
 
-const DEFAULT_RECIPIENT = '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18'
+const DEFAULT_RECIPIENT = '0x742d35cc6634c0532925a3b844bc9e7595f2bd18'
 
 const TRACKED_RULES = ['maxPerTx', 'dailyLimit', 'cooldown', 'requireApproval'] as const
 
@@ -85,6 +86,7 @@ export function LiveDashboardTab({
 }: Props) {
   const [frozenAgents, setFrozenAgents] = useState<Set<string>>(new Set())
   const [actionInProgress, setActionInProgress] = useState<string | null>(null)
+  const [simulationFeedback, setSimulationFeedback] = useState<{ agentId: string; message: string; success: boolean } | null>(null)
   const [editingAgentId, setEditingAgentId] = useState<string | null>(null)
   const [maxPerTxDraft, setMaxPerTxDraft] = useState('')
   const [dailyLimitDraft, setDailyLimitDraft] = useState('')
@@ -215,8 +217,28 @@ export function LiveDashboardTab({
 
   const handleSimulateQuick = async (agentId: string) => {
     setActionInProgress(agentId)
-    await onSimulate(agentId, 5, DEFAULT_RECIPIENT)
-    setActionInProgress(null)
+    setSimulationFeedback(null)
+    try {
+      const result = await onSimulate(agentId, 5, DEFAULT_RECIPIENT) as {
+        approved?: boolean
+        ruleTriggered?: string | null
+      }
+      setSimulationFeedback({
+        agentId,
+        success: Boolean(result.approved),
+        message: result.approved
+          ? '5 USDT simulated, recorded, and counted toward the daily cap.'
+          : `Simulation recorded as blocked${result.ruleTriggered ? ` by ${result.ruleTriggered}` : ''}.`,
+      })
+    } catch (err: unknown) {
+      setSimulationFeedback({
+        agentId,
+        success: false,
+        message: err instanceof Error ? err.message : 'Simulation request failed.',
+      })
+    } finally {
+      setActionInProgress(null)
+    }
   }
 
   const handleFreezeAll = async () => {
@@ -499,10 +521,15 @@ export function LiveDashboardTab({
                   disabled={busy}
                   className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:bg-slate-200 disabled:text-slate-400 text-white py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <Zap className="w-3 h-3" />
-                  Simulate Tx
+                  {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />}
+                  {busy ? 'Simulating...' : 'Simulate Tx'}
                 </button>
               </div>
+              {simulationFeedback?.agentId === profile.id && (
+                <p className={`mt-2 text-[11px] ${simulationFeedback.success ? 'text-emerald-700' : 'text-amber-700'}`} role="status">
+                  {simulationFeedback.message}
+                </p>
+              )}
             </div>
           )
         })}
@@ -584,6 +611,11 @@ export function LiveDashboardTab({
                         <XCircle className="w-3.5 h-3.5 text-red-600 flex-shrink-0" />
                       )}
                       <span className="text-xs font-semibold font-mono text-slate-700">{agentName}</span>
+                      {entry.simulation && (
+                        <span className="bg-slate-100 border border-slate-200 text-slate-500 px-1.5 py-0.5 rounded text-[10px] font-mono">
+                          SIMULATED
+                        </span>
+                      )}
                       <span className="text-xs font-mono text-slate-800 font-semibold">
                         {formatTokenWithApproxInr(Number(entry.transactionDetails.value) / USDT_DIVISOR)}
                       </span>

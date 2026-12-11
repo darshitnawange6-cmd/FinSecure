@@ -660,7 +660,7 @@ app.post('/api/simulate', async (req, res) => {
 
   if (agent.frozen) {
     const frozenDecision: PolicyDecision = {
-      approved: false, reason: 'Agent is frozen — all transactions blocked',
+      approved: false, simulation: true, reason: 'Agent is frozen — all transactions blocked',
       ruleTriggered: 'frozen', timestamp: Date.now(), agentId,
       transactionDetails: { to: recipient, value: usdtUnits(amount), token: USDT_ADDRESS, chain: NETWORK_SLUG },
     };
@@ -672,6 +672,7 @@ app.post('/api/simulate', async (req, res) => {
 
   const value = usdtUnits(amount);
   const decision = agent.engine.evaluate(recipient, value, USDT_ADDRESS, NETWORK_SLUG);
+  const simulationDecision: PolicyDecision = { ...decision, simulation: true };
 
   // On-chain double-check if live
   let onChainApproved: boolean | null = null;
@@ -687,11 +688,13 @@ app.post('/api/simulate', async (req, res) => {
     }
   }
 
-  // A simulation evaluates policy but must not consume spending limits,
-  // cooldown, or audit history used by real transfer execution.
+  // Simulated approvals update the demo spending/cooldown state and every
+  // decision is audited, so the dashboard can show simulation activity and cap use.
+  agent.logger.log(simulationDecision);
+  if (simulationDecision.approved) agent.engine.recordTransaction(value, recipient);
 
   res.set('Content-Type', 'application/json');
-  res.send(JSON.stringify({ ...decision, onChainApproved }, bigintReplacer));
+  res.send(JSON.stringify({ ...simulationDecision, onChainApproved }, bigintReplacer));
 });
 
 // -- GET /api/wallet-info ----------------------------------------------------

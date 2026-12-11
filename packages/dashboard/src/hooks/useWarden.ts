@@ -14,6 +14,7 @@ interface Stats {
 
 interface AuditEntry {
   approved: boolean
+  simulation?: boolean
   reason: string
   ruleTriggered: string | null
   riskScore?: number
