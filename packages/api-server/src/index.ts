@@ -204,16 +204,17 @@ export function parseAllowedOrigins(rawCorsOrigin: string | undefined, includeLo
   );
 }
 
-const ALLOWED_ORIGINS = new Set<string>(
-  parseAllowedOrigins(process.env.CORS_ORIGIN, process.env.NODE_ENV !== 'production'),
-);
+export function getAllowedOrigins(): string[] {
+  return parseAllowedOrigins(process.env.CORS_ORIGIN, process.env.NODE_ENV !== 'production');
+}
+
 const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 export function isOriginAllowed(origin: string | undefined): boolean {
   if (!origin) return true;
   const normalized = normalizeOrigin(origin);
   if (!normalized) return false;
-  if (ALLOWED_ORIGINS.has(normalized)) return true;
+  if (getAllowedOrigins().includes(normalized)) return true;
   if (process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(normalized)) {
     return true;
   }
@@ -241,6 +242,17 @@ export const corsOptions: cors.CorsOptions = {
   maxAge: 86400,
 };
 
+app.use((req, _res, next) => {
+  if (req.method === 'OPTIONS') {
+    const incomingOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const allowedOrigins = getAllowedOrigins();
+    const matched = isOriginAllowed(incomingOrigin);
+    console.log(
+      `[FinSecure CORS] OPTIONS ${req.originalUrl} origin=${incomingOrigin || '(none)'} matched=${matched} corsEnvSet=${Boolean(process.env.CORS_ORIGIN?.trim())} allowedOrigins=${JSON.stringify(allowedOrigins)}`,
+    );
+  }
+  next();
+});
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
@@ -296,6 +308,9 @@ function handleHealthCheck(_req: express.Request, res: express.Response): void {
     networkName: 'Polygon Amoy',
     chainId: CHAIN_ID,
     authConfigured: authSummary.configured,
+    corsEnvConfigured: Boolean(process.env.CORS_ORIGIN?.trim()),
+    allowedOrigins: getAllowedOrigins(),
+    commit: process.env.RENDER_GIT_COMMIT || null,
     timestamp: new Date().toISOString(),
   });
 }
@@ -874,6 +889,9 @@ if (process.env.FINSECURE_DISABLE_AUTOSTART !== 'true') {
     console.log(`[FinSecure API] Mode: ${isLiveMode ? 'LIVE (Polygon Amoy)' : 'SIMULATED (Polygon Amoy)'}`);
     console.log(`[FinSecure API] Agents: ${agentIds}`);
     logAuthStartupDiagnostics();
+    console.log(
+      `[FinSecure CORS] Startup check: corsEnvSet=${Boolean(process.env.CORS_ORIGIN?.trim())} allowedOrigins=${JSON.stringify(getAllowedOrigins())} commit=${process.env.RENDER_GIT_COMMIT || 'local'}`,
+    );
     if (isLiveMode) {
       console.log(`[FinSecure API] PolicyDelegate: ${POLICY_DELEGATE}`);
       console.log(`[FinSecure API] Deployer: ${privateKeyToAccount(`0x${DEPLOYER_KEY}` as `0x${string}`).address}`);

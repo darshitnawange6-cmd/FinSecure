@@ -141,6 +141,33 @@ describe('Express CORS & Preflight Configuration', () => {
       assert.equal(json.network, 'polygon-amoy');
       assert.equal(json.chainId, 80002);
       assert.equal(typeof json.authConfigured, 'boolean');
+      assert.equal(typeof json.corsEnvConfigured, 'boolean');
+      assert.ok(Array.isArray(json.allowedOrigins));
+    }
+  });
+
+  it('logs OPTIONS diagnostic info without exposing tokens or credentials', async () => {
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+
+    try {
+      const secretBearer = 'Bearer secret_token_value_never_logged';
+      await sendRequest(port, '/api/audit?limit=100', 'OPTIONS', {
+        Origin: 'https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Authorization, Content-Type',
+        Authorization: secretBearer,
+      });
+
+      const corsLog = logs.find((l) => l.includes('[FinSecure CORS] OPTIONS /api/audit?limit=100'));
+      assert.ok(corsLog);
+      assert.ok(corsLog.includes('origin=https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app'));
+      assert.ok(corsLog.includes('matched=true'));
+      assert.ok(corsLog.includes('allowedOrigins='));
+      assert.ok(logs.every((l) => !l.includes('secret_token_value_never_logged')));
+    } finally {
+      console.log = origLog;
     }
   });
 });
