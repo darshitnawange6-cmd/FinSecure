@@ -215,14 +215,20 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
-app.use(cors({
+const corsOptions: cors.CorsOptions = {
   origin(origin, callback) {
     callback(null, isOriginAllowed(origin));
   },
-  credentials: true,
+  // FinSecure uses Authorization Bearer tokens (Supabase Auth), not cookies.
+  credentials: false,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+  optionsSuccessStatus: 204,
+  maxAge: 86400,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 
 // Lightweight per-IP rate limiting for API routes (preserves 3s polling while blocking abuse)
