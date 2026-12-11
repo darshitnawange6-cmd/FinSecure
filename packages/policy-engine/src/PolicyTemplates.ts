@@ -13,7 +13,7 @@ export function conservativePolicy(agentId: string): AgentPolicy {
     dailyLimit: 50_000000n,      // 50 USDT
     weeklyLimit: 200_000000n,    // 200 USDT
     monthlyLimit: 500_000000n,   // 500 USDT
-    requireApprovalAbove: 8_000000n,
+    requireApprovalAbove: 10_000000n,
     allowedTokens: [],
     blockedTokens: [],
     allowedRecipients: [],

@@ -400,13 +400,13 @@ function getFailStepIndex(rule: string | null): number {
 function getAgentConfig(agentId: string) {
   switch (agentId) {
     case 'agent-conservative':
-      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 8 }
+      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 10 }
     case 'agent-moderate':
       return { maxPerTx: 50, dailyLimit: 200, cooldown: 30, approvalThreshold: 40 }
     case 'agent-aggressive':
       return { maxPerTx: 200, dailyLimit: 1000, cooldown: 10, approvalThreshold: 150 }
     default:
-      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 8 }
+      return { maxPerTx: 10, dailyLimit: 50, cooldown: 60, approvalThreshold: 10 }
   }
 }
 
@@ -1223,7 +1223,7 @@ const FREEFORM_AGENTS = [
     maxPerTx: 10,
     dailyLimit: 50,
     cooldown: 60,
-    requireApprovalAbove: 8,
+    requireApprovalAbove: 10,
   },
   {
     id: 'agent-moderate',

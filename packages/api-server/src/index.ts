@@ -100,7 +100,7 @@ function createAgents(): void {
   const profiles = [
     {
       id: 'agent-conservative',
-      maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 8, cooldownMs: 60_000,
+      maxPerTx: 10, dailyLimit: 50, requireApprovalAbove: 10, cooldownMs: 60_000,
       anomaly: { maxTxPerHour: 5, maxRecipientsPerHour: 3, largeTransactionPct: 40 },
     },
     {
