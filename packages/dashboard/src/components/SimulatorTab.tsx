@@ -1251,10 +1251,10 @@ const FREEFORM_AGENTS = [
 ] as const
 
 const RECIPIENT_PRESETS = [
-  { label: 'Bengaluru Dev (Synthetic)', address: '0x742d35Cc6634C0532925a3b844Bc9e7595f2bD18' },
+  { label: 'Bengaluru Dev (Synthetic)', address: '0x742d35cc6634c0532925a3b844bc9e7595f2bd18' },
   { label: 'Mumbai Treasury (Synthetic)', address: '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B' },
-  { label: 'SaaS Vendor (Synthetic)', address: '0xDeadBeefDeadBeefDeadBeefDeadBeefDeadBeef' },
-  { label: 'New Counterparty', address: '0xCafeBabeCafeBabeCafeBabeCafeBabeCafeBabe' },
+  { label: 'SaaS Vendor (Synthetic)', address: '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef' },
+  { label: 'New Counterparty', address: '0xcafebabecafebabecafebabecafebabecafebabe' },
 ]
 
 interface FreeformAgent {
@@ -1281,15 +1281,19 @@ function FreeformSimulator({
   const [recipient, setRecipient] = useState(RECIPIENT_PRESETS[0]?.address ?? '')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<PolicyDecision | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const handleSimulate = useCallback(async () => {
     const numAmount = Number(amount)
     if (!numAmount || numAmount <= 0 || !recipient.trim()) return
     setLoading(true)
     setResult(null)
+    setError(null)
     try {
       const decision = await onSimulate(selectedAgent.id, numAmount, recipient.trim())
       setResult(decision)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Simulation request failed')
     } finally {
       setLoading(false)
     }
@@ -1410,6 +1414,14 @@ function FreeformSimulator({
               {loading ? 'Evaluating...' : 'Simulate'}
             </button>
           </div>
+
+          {error && (
+            <div role="alert" className="rounded-lg p-3 border bg-amber-50 border-amber-200">
+              <p className="text-sm font-bold text-amber-900">Could not evaluate transaction</p>
+              <p className="text-xs text-amber-800 mt-1">{error}</p>
+              <p className="text-xs text-amber-800 mt-1">This is an input or API error, not a policy block.</p>
+            </div>
+          )}
 
           {/* Result */}
           {result && (
