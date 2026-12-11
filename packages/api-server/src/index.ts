@@ -177,28 +177,42 @@ async function getOnChainSessionKeyState(agentAddress: string) {
 // Express app
 // ---------------------------------------------------------------------------
 
-const PRODUCTION_ORIGINS = ['https://fin-secure-i15p.vercel.app'];
+const PRODUCTION_ORIGINS = [
+  'https://fin-secure-i15p.vercel.app',
+  'https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app',
+];
 const LOCAL_DEV_ORIGINS = ['http://localhost:3002', 'http://127.0.0.1:3002', 'http://[::1]:3002'];
 
 function normalizeOrigin(origin: string): string {
-  return origin.trim().replace(/\/+$/, '');
+  const trimmed = origin.trim().replace(/^['"]|['"]$/g, '').trim();
+  if (!trimmed || trimmed === '*') return '';
+  return trimmed.replace(/\/+$/, '');
 }
 
-const EXPLICIT_CORS_ORIGINS = (process.env.CORS_ORIGIN || '')
-  .split(',')
-  .map(normalizeOrigin)
-  .filter(Boolean);
+export function parseAllowedOrigins(rawCorsOrigin: string | undefined, includeLocalDev = false): string[] {
+  const explicitOrigins = (rawCorsOrigin || '')
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
 
-const ALLOWED_ORIGINS = new Set<string>([
-  ...PRODUCTION_ORIGINS,
-  ...EXPLICIT_CORS_ORIGINS,
-  ...(process.env.NODE_ENV !== 'production' ? LOCAL_DEV_ORIGINS : []),
-]);
+  return Array.from(
+    new Set<string>([
+      ...PRODUCTION_ORIGINS,
+      ...explicitOrigins,
+      ...(includeLocalDev ? LOCAL_DEV_ORIGINS : []),
+    ]),
+  );
+}
+
+const ALLOWED_ORIGINS = new Set<string>(
+  parseAllowedOrigins(process.env.CORS_ORIGIN, process.env.NODE_ENV !== 'production'),
+);
 const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 export function isOriginAllowed(origin: string | undefined): boolean {
   if (!origin) return true;
   const normalized = normalizeOrigin(origin);
+  if (!normalized) return false;
   if (ALLOWED_ORIGINS.has(normalized)) return true;
   if (process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(normalized)) {
     return true;

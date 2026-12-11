@@ -15,4 +15,4 @@ services:
       - key: SUPABASE_ANON_KEY
         sync: false
       - key: CORS_ORIGIN
-        value: https://fin-secure-i15p.vercel.app
+        value: https://fin-secure-i15p.vercel.app,https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app

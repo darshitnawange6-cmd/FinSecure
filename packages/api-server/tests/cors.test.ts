@@ -5,9 +5,12 @@ import type { AddressInfo } from 'node:net';
 
 process.env.FINSECURE_DISABLE_AUTOSTART = 'true';
 
-const PRODUCTION_ORIGIN = 'https://fin-secure-i15p.vercel.app';
+const PRODUCTION_ORIGINS = [
+  'https://fin-secure-i15p.vercel.app',
+  'https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app',
+];
 
-const { app, isOriginAllowed } = await import('../src/index.js');
+const { app, isOriginAllowed, parseAllowedOrigins } = await import('../src/index.js');
 
 function sendRequest(
   port: number,
@@ -49,45 +52,63 @@ describe('Express CORS & Preflight Configuration', () => {
     });
   });
 
-  it('allows exact production origin and rejects arbitrary origins', () => {
-    assert.equal(isOriginAllowed(PRODUCTION_ORIGIN), true);
-    assert.equal(isOriginAllowed(`${PRODUCTION_ORIGIN}/`), true);
+  it('parses comma-separated CORS_ORIGIN values with trimming and rejects wildcards', () => {
+    const parsed = parseAllowedOrigins(
+      ' https://fin-secure-i15p.vercel.app/ , https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app , * , https://custom.example.com/ ',
+      false,
+    );
+    assert.ok(parsed.includes('https://fin-secure-i15p.vercel.app'));
+    assert.ok(parsed.includes('https://fin-secure-i15p-git-main-darshitnawange6-cmd.vercel.app'));
+    assert.ok(parsed.includes('https://custom.example.com'));
+    assert.ok(!parsed.includes('*'));
+  });
+
+  it('allows both exact production origins and rejects untrusted origins', () => {
+    for (const origin of PRODUCTION_ORIGINS) {
+      assert.equal(isOriginAllowed(origin), true);
+      assert.equal(isOriginAllowed(`${origin}/`), true);
+    }
+    assert.equal(isOriginAllowed('*'), false);
     assert.equal(isOriginAllowed('https://evil.example.com'), false);
     assert.equal(isOriginAllowed('https://fin-secure-i15p.vercel.app.evil.com'), false);
   });
 
-  it('responds 204 to OPTIONS preflight on /api/agents and /api/stats for Vercel production origin', async () => {
-    for (const endpoint of ['/api/agents', '/api/stats']) {
-      const res = await sendRequest(port, endpoint, 'OPTIONS', {
-        Origin: PRODUCTION_ORIGIN,
-        'Access-Control-Request-Method': 'GET',
-        'Access-Control-Request-Headers': 'Authorization, Content-Type',
-      });
+  it('responds 204 to OPTIONS preflight on /api/agents, /api/stats, and /api/audit for both Vercel origins', async () => {
+    for (const origin of PRODUCTION_ORIGINS) {
+      for (const endpoint of ['/api/agents', '/api/stats', '/api/audit?limit=100']) {
+        const res = await sendRequest(port, endpoint, 'OPTIONS', {
+          Origin: origin,
+          'Access-Control-Request-Method': 'GET',
+          'Access-Control-Request-Headers': 'Authorization, Content-Type',
+        });
 
-      assert.equal(res.status, 204);
-      assert.equal(res.headers['access-control-allow-origin'], PRODUCTION_ORIGIN);
-      assert.equal(res.headers['access-control-allow-credentials'], undefined);
+        assert.equal(res.status, 204);
+        assert.equal(res.headers['access-control-allow-origin'], origin);
+        assert.equal(res.headers['access-control-allow-credentials'], undefined);
 
-      const allowMethods = String(res.headers['access-control-allow-methods'] || '');
-      assert.ok(allowMethods.includes('GET'));
-      assert.ok(allowMethods.includes('POST'));
-      assert.ok(allowMethods.includes('OPTIONS'));
+        const allowMethods = String(res.headers['access-control-allow-methods'] || '');
+        assert.ok(allowMethods.includes('GET'));
+        assert.ok(allowMethods.includes('POST'));
+        assert.ok(allowMethods.includes('OPTIONS'));
 
-      const allowHeaders = String(res.headers['access-control-allow-headers'] || '');
-      assert.ok(allowHeaders.includes('Authorization'));
-      assert.ok(allowHeaders.includes('Content-Type'));
+        const allowHeaders = String(res.headers['access-control-allow-headers'] || '');
+        assert.ok(allowHeaders.includes('Authorization'));
+        assert.ok(allowHeaders.includes('Content-Type'));
+      }
     }
   });
 
-  it('executes CORS before requireSupabaseAuth on GET /api/agents and GET /api/stats', async () => {
-    for (const endpoint of ['/api/agents', '/api/stats']) {
-      const res = await sendRequest(port, endpoint, 'GET', {
-        Origin: PRODUCTION_ORIGIN,
-      });
+  it('executes CORS before requireSupabaseAuth on GET endpoints for both Vercel origins', async () => {
+    for (const origin of PRODUCTION_ORIGINS) {
+      for (const endpoint of ['/api/agents', '/api/stats', '/api/audit?limit=100']) {
+        const res = await sendRequest(port, endpoint, 'GET', {
+          Origin: origin,
+        });
 
-      assert.equal(res.status, 401);
-      assert.equal(res.headers['access-control-allow-origin'], PRODUCTION_ORIGIN);
-      assert.deepEqual(JSON.parse(res.body), { error: 'Authorization Bearer token required' });
+        assert.equal(res.status, 401);
+        assert.equal(res.headers['access-control-allow-origin'], origin);
+        assert.deepEqual(JSON.parse(res.body), { error: 'Authorization Bearer token required' });
+      }
     }
   });
 
@@ -106,18 +127,20 @@ describe('Express CORS & Preflight Configuration', () => {
     assert.equal(getRes.headers['access-control-allow-origin'], undefined);
   });
 
-  it('serves GET /health with public status payload and CORS headers', async () => {
-    const res = await sendRequest(port, '/health', 'GET', {
-      Origin: PRODUCTION_ORIGIN,
-    });
-    assert.equal(res.status, 200);
-    assert.equal(res.headers['access-control-allow-origin'], PRODUCTION_ORIGIN);
+  it('serves GET /health with public status payload and CORS headers for both origins', async () => {
+    for (const origin of PRODUCTION_ORIGINS) {
+      const res = await sendRequest(port, '/health', 'GET', {
+        Origin: origin,
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['access-control-allow-origin'], origin);
 
-    const json = JSON.parse(res.body) as Record<string, unknown>;
-    assert.equal(json.status, 'ok');
-    assert.equal(json.service, 'finsecure-api');
-    assert.equal(json.network, 'polygon-amoy');
-    assert.equal(json.chainId, 80002);
-    assert.equal(typeof json.authConfigured, 'boolean');
+      const json = JSON.parse(res.body) as Record<string, unknown>;
+      assert.equal(json.status, 'ok');
+      assert.equal(json.service, 'finsecure-api');
+      assert.equal(json.network, 'polygon-amoy');
+      assert.equal(json.chainId, 80002);
+      assert.equal(typeof json.authConfigured, 'boolean');
+    }
   });
 });
