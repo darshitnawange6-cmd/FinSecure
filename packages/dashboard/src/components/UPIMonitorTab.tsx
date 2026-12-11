@@ -5,7 +5,7 @@ import {
   XCircle, Eye, Info, Loader2, ChevronDown, ChevronUp,
 } from 'lucide-react'
 import { apiFetch, extractApiErrorMessage } from '../lib/api'
-import { formatDateTimeIST, formatInrAmount } from '../lib/formatters'
+import { formatDateTimeIST, formatIndianNumber, formatInrAmount, parseInrInput } from '../lib/formatters'
 
 type UpiTxStatus = 'SUCCESS' | 'FLAGGED' | 'FAILED' | 'BLOCKED'
 type UpiRiskClassification = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
@@ -135,12 +135,12 @@ export function UPIMonitorTab() {
   const [senderUpiId, setSenderUpiId] = useState('aarav.sharma@demobank')
   const [receiverName, setReceiverName] = useState('Kiran Traders (Demo)')
   const [receiverUpiId, setReceiverUpiId] = useState('kiran.traders@simpay')
-  const [amountInr, setAmountInr] = useState('4500')
+  const [amountInr, setAmountInr] = useState('5,000')
   const [simulatedFailure, setSimulatedFailure] = useState(false)
 
   // Policy draft state
-  const [maxTxDraft, setMaxTxDraft] = useState('50000')
-  const [dailyLimitDraft, setDailyLimitDraft] = useState('150000')
+  const [maxTxDraft, setMaxTxDraft] = useState('50,000')
+  const [dailyLimitDraft, setDailyLimitDraft] = useState('1,50,000')
   const [alertThresholdDraft, setAlertThresholdDraft] = useState('30')
   const [maxFreqDraft, setMaxFreqDraft] = useState('5')
   const [mediumThresholdDraft, setMediumThresholdDraft] = useState('30')
@@ -164,8 +164,8 @@ export function UPIMonitorTab() {
   })
 
   const syncPolicyDraft = (policy: UpiMonitoringPolicy) => {
-    setMaxTxDraft(String(policy.maxTxAmountInr))
-    setDailyLimitDraft(String(policy.dailyLimitInr))
+    setMaxTxDraft(new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(policy.maxTxAmountInr))
+    setDailyLimitDraft(new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(policy.dailyLimitInr))
     setAlertThresholdDraft(String(policy.alertThreshold))
     setMaxFreqDraft(String(policy.maxTxPerFrequencyWindow))
     setMediumThresholdDraft(String(policy.riskThresholds.medium))
@@ -257,6 +257,12 @@ export function UPIMonitorTab() {
 
   const handleCustomSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const parsedAmountInr = parseInrInput(amountInr)
+    if (!Number.isFinite(parsedAmountInr) || parsedAmountInr <= 0 || parsedAmountInr > 10_000_000) {
+      setError('Transaction Amount (₹) must be a valid INR amount between ₹1 and ₹1,00,00,000.')
+      return
+    }
+
     setBusyAction('custom')
     setError(null)
     setNotice(null)
@@ -269,7 +275,7 @@ export function UPIMonitorTab() {
           senderUpiId,
           receiverName,
           receiverUpiId,
-          amountInr: Number(amountInr),
+          amountInr: parsedAmountInr,
           simulatedFailure,
         }),
       })
@@ -282,7 +288,9 @@ export function UPIMonitorTab() {
       }
       await fetchOverview()
       setSelectedTxId(body.transaction.id)
-      setNotice(`Simulated ${body.transaction.reference} (${body.transaction.status}).`)
+      setNotice(
+        `Simulated ${body.transaction.reference} for ${formatInrAmount(body.transaction.amountInr)} (${body.transaction.status} · DEMO INR).`,
+      )
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Simulation failed')
     } finally {
@@ -292,6 +300,13 @@ export function UPIMonitorTab() {
 
   const handleSavePolicy = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const parsedMaxTx = parseInrInput(maxTxDraft)
+    const parsedDailyLimit = parseInrInput(dailyLimitDraft)
+    if (!Number.isFinite(parsedMaxTx) || parsedMaxTx <= 0 || !Number.isFinite(parsedDailyLimit) || parsedDailyLimit <= 0) {
+      setError('Max Tx Amount (₹) and Daily Limit (₹) must be positive INR amounts.')
+      return
+    }
+
     const medium = Number(mediumThresholdDraft)
     const high = Number(highThresholdDraft)
     const critical = Number(criticalThresholdDraft)
@@ -308,8 +323,8 @@ export function UPIMonitorTab() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          maxTxAmountInr: Number(maxTxDraft),
-          dailyLimitInr: Number(dailyLimitDraft),
+          maxTxAmountInr: parsedMaxTx,
+          dailyLimitInr: parsedDailyLimit,
           alertThreshold: Number(alertThresholdDraft),
           maxTxPerFrequencyWindow: Number(maxFreqDraft),
           enabledRules: rulesDraft,
@@ -588,16 +603,43 @@ export function UPIMonitorTab() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Simulated Amount (INR ₹)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={amountInr}
-                    onChange={(e) => setAmountInr(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
-                    required
-                  />
+                  <label htmlFor="upi-custom-amount" className="block text-[11px] text-slate-500 mb-1">
+                    Transaction Amount (₹)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-600 pointer-events-none">
+                      ₹
+                    </span>
+                    <input
+                      id="upi-custom-amount"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="₹5,000"
+                      value={amountInr}
+                      onChange={(e) => setAmountInr(e.target.value)}
+                      className="w-full pl-7 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mt-1.5">
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {Number.isFinite(parseInrInput(amountInr)) && parseInrInput(amountInr) > 0
+                        ? `Amount: ${formatInrAmount(parseInrInput(amountInr))} (INR)`
+                        : 'Enter amount in INR (e.g. ₹5,000 or 1,00,000)'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[500, 5000, 100000].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAmountInr(formatIndianNumber(preset).replace(/\.00$/, ''))}
+                          className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-orange-50 hover:border-orange-200 text-[10px] font-mono text-slate-600 cursor-pointer"
+                        >
+                          {formatInrAmount(preset)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
                 <div className="flex items-end justify-between gap-2">
                   <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer pb-1.5">
@@ -632,24 +674,42 @@ export function UPIMonitorTab() {
           <form onSubmit={handleSavePolicy} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-500 mb-1">Max Tx Amount (₹)</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={maxTxDraft}
-                  onChange={(e) => setMaxTxDraft(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
-                />
+                <label htmlFor="upi-max-tx-inr" className="block text-[11px] text-slate-500 mb-1">
+                  Max Tx Amount (₹)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-600 pointer-events-none">
+                    ₹
+                  </span>
+                  <input
+                    id="upi-max-tx-inr"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="50,000"
+                    value={maxTxDraft}
+                    onChange={(e) => setMaxTxDraft(e.target.value)}
+                    className="w-full pl-7 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-500 mb-1">Daily Limit (₹)</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={dailyLimitDraft}
-                  onChange={(e) => setDailyLimitDraft(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
-                />
+                <label htmlFor="upi-daily-limit-inr" className="block text-[11px] text-slate-500 mb-1">
+                  Daily Limit (₹)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-600 pointer-events-none">
+                    ₹
+                  </span>
+                  <input
+                    id="upi-daily-limit-inr"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="1,50,000"
+                    value={dailyLimitDraft}
+                    onChange={(e) => setDailyLimitDraft(e.target.value)}
+                    className="w-full pl-7 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-[11px] text-slate-500 mb-1">Alert Threshold (0-100)</label>

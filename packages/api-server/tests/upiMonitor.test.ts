@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { UpiMonitoringEngine, formatTimestampIst } from '../src/upiMonitor.js';
+import { UpiMonitoringEngine, formatInrPlain, formatTimestampIst, parseInrAmount } from '../src/upiMonitor.js';
 
 describe('UpiMonitoringEngine — Deterministic Weighted Risk Scoring', () => {
   it('assigns low score (0 / LOW) to normal synthetic transactions', () => {
@@ -243,5 +243,75 @@ describe('UpiMonitoringEngine — Deterministic Weighted Risk Scoring', () => {
     assert.equal(cleared.riskScore, 0);
     assert.equal(cleared.riskClassification, 'LOW');
     assert.equal(cleared.status, 'SUCCESS');
+  });
+
+  it('parses, formats, and scores custom ₹500, ₹5,000, and ₹1,00,000 INR transactions consistently', () => {
+    assert.equal(parseInrAmount('₹500'), 500);
+    assert.equal(parseInrAmount('₹5,000'), 5000);
+    assert.equal(parseInrAmount('₹1,00,000'), 100000);
+    assert.equal(parseInrAmount('1,00,000'), 100000);
+    assert.ok(Number.isNaN(parseInrAmount('invalid')));
+
+    assert.equal(formatInrPlain(500), '₹500');
+    assert.equal(formatInrPlain(5000), '₹5,000');
+    assert.equal(formatInrPlain(100000), '₹1,00,000');
+
+    const engine = new UpiMonitoringEngine({}, false);
+    const ts = Date.UTC(2026, 11, 11, 4, 0, 0); // 09:30:00 IST
+
+    const tx500 = engine.recordTransaction({
+      senderName: 'Aarav Sharma (Demo)',
+      senderUpiId: 'aarav.inr@demobank',
+      receiverName: 'Chai Point (Demo)',
+      receiverUpiId: 'chaipoint@simpay',
+      amountInr: parseInrAmount('₹500'),
+      timestamp: ts,
+    });
+    assert.equal(tx500.amountInr, 500);
+    assert.equal(tx500.status, 'SUCCESS');
+    assert.equal(tx500.riskScore, 0);
+    assert.equal(tx500.riskClassification, 'LOW');
+
+    const tx5000 = engine.recordTransaction({
+      senderName: 'Aarav Sharma (Demo)',
+      senderUpiId: 'aarav.inr@demobank',
+      receiverName: 'Kiran Traders (Demo)',
+      receiverUpiId: 'kiran.traders@simpay',
+      amountInr: parseInrAmount('₹5,000'),
+      timestamp: ts + 10 * 60_000,
+    });
+    assert.equal(tx5000.amountInr, 5000);
+    assert.equal(tx5000.status, 'SUCCESS');
+    assert.equal(tx5000.riskScore, 0);
+    assert.equal(tx5000.riskClassification, 'LOW');
+
+    const tx1Lakh = engine.recordTransaction({
+      senderName: 'Aarav Sharma (Demo)',
+      senderUpiId: 'aarav.inr@demobank',
+      receiverName: 'ElectroMart (Demo)',
+      receiverUpiId: 'electromart@simpay',
+      amountInr: parseInrAmount('₹1,00,000'),
+      timestamp: ts + 20 * 60_000,
+    });
+    assert.equal(tx1Lakh.amountInr, 100000);
+    assert.equal(tx1Lakh.status, 'FLAGGED');
+    assert.equal(tx1Lakh.riskClassification, 'MEDIUM');
+    assert.equal(tx1Lakh.riskScore, 34);
+    assert.ok(tx1Lakh.reasons.some((r) => r.includes('₹1,00,000') && r.includes('₹50,000')));
+
+    const txSecond1Lakh = engine.recordTransaction({
+      senderName: 'Aarav Sharma (Demo)',
+      senderUpiId: 'aarav.inr@demobank',
+      receiverName: 'TravelDesk (Demo)',
+      receiverUpiId: 'traveldesk@simpay',
+      amountInr: parseInrAmount('1,00,000'),
+      timestamp: ts + 30 * 60_000,
+    });
+    assert.equal(txSecond1Lakh.amountInr, 100000);
+    assert.equal(txSecond1Lakh.status, 'FLAGGED');
+    assert.ok(txSecond1Lakh.riskScore > tx1Lakh.riskScore);
+    assert.equal(txSecond1Lakh.ruleResults.find((r) => r.ruleId === 'dailyLimit')?.triggered, true);
+    assert.ok(txSecond1Lakh.reasons.some((r) => r.includes('₹1,50,000')));
+    assert.equal(engine.getStats().totalSimulatedVolumeInr, 205500);
   });
 });

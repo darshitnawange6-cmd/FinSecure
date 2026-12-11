@@ -113,13 +113,28 @@ function getIstDayKey(timestamp: number): string {
   return istDateKeyFormatter.format(new Date(timestamp));
 }
 
-function formatInrPlain(amount: number): string {
+export function formatInrPlain(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(amount);
+}
+
+export function parseInrAmount(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : Number.NaN;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.trim().replace(/₹/g, '').replace(/\bINR\b/gi, '').replace(/[,\s]/g, '');
+    if (!cleaned || !/^\d+(\.\d+)?$/.test(cleaned)) {
+      return Number.NaN;
+    }
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+  }
+  return Number.NaN;
 }
 
 export function createDefaultUpiPolicy(): UpiMonitoringPolicy {
@@ -261,21 +276,13 @@ export class UpiMonitoringEngine {
   }
 
   updatePolicy(updates: Partial<UpiMonitoringPolicy>): UpiMonitoringPolicy {
-    if (
-      typeof updates.maxTxAmountInr === 'number' &&
-      Number.isFinite(updates.maxTxAmountInr) &&
-      updates.maxTxAmountInr > 0 &&
-      updates.maxTxAmountInr <= 10_000_000
-    ) {
-      this.policy.maxTxAmountInr = updates.maxTxAmountInr;
+    const parsedMaxTx = parseInrAmount(updates.maxTxAmountInr);
+    if (Number.isFinite(parsedMaxTx) && parsedMaxTx > 0 && parsedMaxTx <= 10_000_000) {
+      this.policy.maxTxAmountInr = parsedMaxTx;
     }
-    if (
-      typeof updates.dailyLimitInr === 'number' &&
-      Number.isFinite(updates.dailyLimitInr) &&
-      updates.dailyLimitInr > 0 &&
-      updates.dailyLimitInr <= 100_000_000
-    ) {
-      this.policy.dailyLimitInr = updates.dailyLimitInr;
+    const parsedDailyLimit = parseInrAmount(updates.dailyLimitInr);
+    if (Number.isFinite(parsedDailyLimit) && parsedDailyLimit > 0 && parsedDailyLimit <= 100_000_000) {
+      this.policy.dailyLimitInr = parsedDailyLimit;
     }
     if (
       typeof updates.alertThreshold === 'number' &&
@@ -807,9 +814,9 @@ export function createUpiRouter(engine = new UpiMonitoringEngine()): Router {
       return;
     }
 
-    const parsedAmount = Number(amountInr);
+    const parsedAmount = parseInrAmount(amountInr);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 10_000_000) {
-      res.status(400).json({ error: 'amountInr must be a positive number up to ₹1,00,00,000' });
+      res.status(400).json({ error: 'amountInr must be a positive INR amount up to ₹1,00,00,000' });
       return;
     }
 

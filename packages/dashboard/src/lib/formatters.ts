@@ -57,10 +57,26 @@ export function formatApproxInr(tokenAmount: number, options?: { decimals?: bool
   return `≈ ${formatted}`
 }
 
+export function parseInrInput(raw: string | number): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : Number.NaN
+  }
+  const cleaned = raw.trim().replace(/₹/g, '').replace(/\bINR\b/gi, '').replace(/[,\s]/g, '')
+  if (!cleaned || !/^\d+(\.\d+)?$/.test(cleaned)) {
+    return Number.NaN
+  }
+  const parsed = Number(cleaned)
+  return Number.isFinite(parsed) ? parsed : Number.NaN
+}
+
 export function formatInrAmount(inrAmount: number, options?: { decimals?: boolean }): string {
-  return options?.decimals === false
-    ? inrCompactFormatter.format(inrAmount)
-    : inrFormatter.format(inrAmount)
+  if (options?.decimals === true) {
+    return inrFormatter.format(inrAmount)
+  }
+  if (options?.decimals === false || Number.isInteger(inrAmount)) {
+    return inrCompactFormatter.format(inrAmount)
+  }
+  return inrFormatter.format(inrAmount)
 }
 
 export function formatIndianNumber(value: number): string {
